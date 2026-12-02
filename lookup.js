@@ -226,6 +226,59 @@ async function _lookupIcite12(pmid) {
   };
 }
 
+// Strict date reader for days to publish. Returns a day number (days since 1970, UTC)
+// only when the text holds a full day, month and year; anything else returns null.
+// A month-only date ("2020 Apr") would put an interval out by up to a month, and an
+// all-numeric date with slashes other than year-first is ambiguous, so both are refused.
+function _parseFullDate(text) {
+  if (!text) return null;
+  const t = String(text).trim();
+  const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+  let y, m, d, x;
+  if ((x = t.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})(?:[ T].*)?$/)))          { y = +x[1]; m = +x[2]; d = +x[3]; }                      // 2020-03-02, 2020/02/05 00:00
+  else if ((x = t.match(/^(\d{1,2})\s+([A-Za-z]{3})[A-Za-z]*\.?,?\s+(\d{4})$/))) { d = +x[1]; m = MON[x[2].toLowerCase()]; y = +x[3]; }   // 5 February 2020
+  else if ((x = t.match(/^([A-Za-z]{3})[A-Za-z]*\.?\s+(\d{1,2}),?\s+(\d{4})$/))) { m = MON[x[1].toLowerCase()]; d = +x[2]; y = +x[3]; }   // February 5, 2020
+  else if ((x = t.match(/^(\d{4})\s+([A-Za-z]{3})[A-Za-z]*\s+(\d{1,2})$/)))       { y = +x[1]; m = MON[x[2].toLowerCase()]; d = +x[3]; }   // 2020 Mar 2
+  else return null;
+  if (!m || m < 1 || m > 12 || d < 1 || d > 31 || y < 1800) return null;
+  const ms = Date.UTC(y, m - 1, d), chk = new Date(ms);
+  if (chk.getUTCMonth() !== m - 1 || chk.getUTCDate() !== d) return null;   // e.g. 31 Feb
+  return Math.round(ms / 86400000);
+}
+
+// Days to publish for one article (DOI), using the best available source for each date:
+//   received, accepted : PubMed history first (structured), then Crossref assertions (free text)
+//   published          : registration agency published-online, then PubMed electronic date,
+//                        then the print date. PubMed's own "added to PubMed" dates are never used.
+// total = received to published; review = received to accepted; production = accepted to published.
+// An interval is null (shown N/A) when a date is missing or the dates are out of order.
+function _daysToPublish(result) {
+  const pick = (cands) => {
+    for (const [text, src, kind] of cands) {
+      const n = _parseFullDate(text);
+      if (n !== null) return { n, src, kind };
+    }
+    return null;
+  };
+  let assertions = [];
+  try { assertions = JSON.parse(result.raAssertion || '[]'); } catch (e) { assertions = []; }
+  if (!Array.isArray(assertions)) assertions = [];
+  const assertVal = (re) => (assertions.find(a => re.test(a.name || '') || re.test(a.label || '')) || {}).value || '';
+  const ra = result.doiOrgRa || 'registration agency';
+  const received  = pick([[result.pubmedReceivedDate, 'PubMed'], [assertVal(/^(date[_ ])?received$/i), 'Crossref']]);
+  const accepted  = pick([[result.pubmedAcceptedDate, 'PubMed'], [assertVal(/^(date[_ ])?accepted$/i), 'Crossref']]);
+  const published = pick([[result.raPublishedOnline, ra, 'Online'], [result.pubmedEpubDate, 'PubMed', 'Online'], [result.raPublishedPrint, ra, 'Print']]);
+  const span = (a, b) => (a && b && b.n >= a.n) ? b.n - a.n : null;
+  // An accepted date that falls outside received..published is suspect: withhold both legs.
+  const accOk = accepted && (!received || accepted.n >= received.n) && (!published || published.n >= accepted.n);
+  return {
+    received, accepted, published,
+    total: span(received, published),
+    review: accOk ? span(received, accepted) : null,
+    production: accOk ? span(accepted, published) : null
+  };
+}
+
 // Journal by-year bar chart (OpenAlex sources counts_by_year): the last 10 full
 // years, plus the current unfinished year as a paler bar. A year with no entry
 // gets no bar and reads n/a - never zero.
@@ -1558,6 +1611,19 @@ function showDOIModal(result, linksHtml) {
     html += `<div style="color: #555; font-size: 17px; font-weight: bold; margin-bottom: 6px;">${sjrPart} &nbsp;|&nbsp; ${doajPart}</div>`;
   }
 
+  // DOI days to publish (this article, not the journal) — always show
+  {
+    const dp = _daysToPublish(result);
+    const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    const fmtDay = (x) => { if (!x) return 'N/A'; const dt = new Date(x.n * 86400000); return `${dt.getUTCDate()} ${MON[dt.getUTCMonth()]} ${dt.getUTCFullYear()}`; };
+    const num = (v) => v === null ? 'N/A' : v;
+    const srcs = [dp.received && `received from ${dp.received.src}`, dp.accepted && `accepted from ${dp.accepted.src}`, dp.published && `published from ${dp.published.src}`].filter(Boolean).join(', ');
+    const dpTitle = `For this article: days from the journal receiving the manuscript to publication. Review is received to accepted; production is accepted to published. ${srcs ? 'Dates: ' + srcs + '.' : 'No dates with a full day, month and year were available.'}`;
+    html += `<div style="color: #555; font-size: 17px; font-weight: bold; margin-bottom: 6px;">`
+      + `<span title="${escapeHtml(dpTitle)}">DOI days to publish: ${num(dp.total)} (review ${num(dp.review)}, production ${num(dp.production)})</span>`
+      + ` &nbsp;|&nbsp; Received ${fmtDay(dp.received)} · Accepted ${fmtDay(dp.accepted)} · ${dp.published ? dp.published.kind : 'Published'} ${fmtDay(dp.published)}</div>`;
+  }
+
   // Journal-level figures from OpenAlex (same sources/issn call as Country) — always show
   {
     const j = result._oaJournal || {};
@@ -1602,6 +1668,25 @@ function showDOIModal(result, linksHtml) {
         ${hasPartial ? `<div style="font-family:IBM Plex Mono,monospace; font-size:11px; color:#555; margin-top:8px;"><span style="display:inline-block; width:10px; height:10px; margin-right:4px; vertical-align:-1px; background:#9fb9d8"></span>${thisYear} so far (year not finished)</div>` : ''}
       </div>`;
     }
+  }
+
+  // PubMed (journal) and MEDLINE share, year to date by create date - always show
+  {
+    const jm = result._jMedline || {};
+    const inPm = result.pubmedPMID ? true : (jm.inPubMed ?? null);
+    const pmLabel = inPm === true ? 'Yes' : inPm === false ? 'No' : 'Unknown';
+    let mlLabel = 'Unknown';
+    if (inPm === false) mlLabel = 'N/A';
+    else if (typeof jm.total === 'number' && typeof jm.medline === 'number') {
+      if (jm.total === 0) mlLabel = `N/A (0 articles, ${jm.label})`;
+      else {
+        const pct = jm.medline / jm.total * 100;
+        mlLabel = `${pct > 0 && pct < 1 ? '&lt;1' : Math.round(pct)}% (${jm.medline.toLocaleString()} of ${jm.total.toLocaleString()}, ${jm.label})`;
+      }
+    }
+    html += `<div style="color: #555; font-size: 17px; font-weight: bold; margin-bottom: 6px;">`
+      + `<span title="Whether PubMed lists articles from this journal.">PubMed: ${pmLabel}</span>`
+      + ` &nbsp;|&nbsp; <span title="Share of the journal's articles added to PubMed in this period (by PubMed create date) that are indexed in MEDLINE. Indexing lags, so the figure reads low for recent months and rises over time. About the journal, not this article.">MEDLINE: ${mlLabel}</span></div>`;
   }
 
   // ISSNs with links — always show, label as print/electronic when type data is available
@@ -2060,7 +2145,7 @@ async function checkAllDOILinks(doi, result) {
   // _iciteCitations and _iciteRcr from PubMed data if already present.
   const [
     crossref, datacite, openalex, semanticscholar,
-    unpaywall, doaj, core, openaire, doajJournal, icite,
+    unpaywall, doaj, core, openaire, doajJournal, _jMedlineDone, icite,
     oaCountry, sjrResult
   ] = await Promise.all([
     // Skip CrossRef re-fetch if RA is already CrossRef (data already fetched in DOILookup)
@@ -2075,6 +2160,7 @@ async function checkAllDOILinks(doi, result) {
     safeCheck(() => checkCORE(doi)),
     safeCheck(() => checkOpenAIRE(doi, result)),
     safeCheck(() => checkDOAJJournal(allIssnsPre, result)),
+    safeCheck(() => checkJournalMedline(allIssnsPre, result)),
     // iCite: only fetch web URL via store-search if PMID exists; skip data re-fetch
     safeCheck(async () => {
       if (!result.pubmedPMID) return fallback;
@@ -2686,6 +2772,72 @@ async function checkSemanticScholar(doi, result) {
   } catch (error) {
     return { web: null, data: null };
   }
+}
+
+// Year-to-date window for the journal MEDLINE share: 1 Jan to the end of the last
+// finished month. A month counts as finished 3 days after it ends, because PubMed
+// takes a day or two to process new records. Before the new year has a finished
+// month (up to 3 Feb), the window is the full previous year.
+function _medlineYtdWindow(now = new Date()) {
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 3);
+  let year = d.getFullYear(), endMonth = d.getMonth();   // months 1..endMonth are finished
+  if (endMonth === 0) { year -= 1; endMonth = 12; }
+  const lastDay = new Date(year, endMonth, 0).getDate();
+  const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  return {
+    from: `${year}/01/01`,
+    to: `${year}/${String(endMonth).padStart(2, '0')}/${lastDay}`,
+    label: endMonth === 1 ? `Jan ${year}` : `Jan–${MON[endMonth - 1]} ${year}`
+  };
+}
+
+// Journal in PubMed? and what share of its year-to-date articles are in MEDLINE.
+// Two esearch counts, always by CREATE DATE [crdt] (the day a record entered PubMed):
+// all of the journal's records in the window, and the same AND medline[sb].
+// The journal is matched by NLM ID when the article is in PubMed, otherwise by ISSN;
+// by ISSN with nothing in the window, a third count (no date) decides Yes/No.
+// Any failure leaves the values null, shown as Unknown - never 0.
+// PubMed allows about 3 calls a second without an API key and the article's own
+// PubMed calls have only just finished, so these run one at a time, spaced out,
+// with one retry each.
+// Test: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&retmode=json&retmax=0&term="0255562"[jid] AND ("2026/01/01"[crdt] : "2026/10/31"[crdt]) AND medline[sb]
+async function checkJournalMedline(issns, result) {
+  const win = _medlineYtdWindow();
+  const out = { inPubMed: result.pubmedPMID ? true : null, total: null, medline: null, label: win.label };
+  const validIssns = (issns || []).filter(i => /^\d{4}-\d{3}[\dX]$/i.test(i));
+  const journal = result.pubmedNlmUniqueId ? `"${result.pubmedNlmUniqueId}"[jid]`
+    : validIssns.length ? `(${validIssns.map(i => `"${i}"[is]`).join(' OR ')})` : null;
+  const count = async (term) => {
+    const params = new URLSearchParams({ db: 'pubmed', term, retmode: 'json', retmax: 0 });
+    const r = await fetch(`https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?${params}`);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const n = parseInt((await r.json())?.esearchresult?.count, 10);
+    if (isNaN(n)) throw new Error('no count');
+    return n;
+  };
+  const pause = (ms) => new Promise(r => setTimeout(r, ms));
+  const countRetry = async (term) => {
+    try { return await count(term); }
+    catch (e) { await pause(1000); return count(term); }
+  };
+  if (journal) {
+    try {
+      const range = `("${win.from}"[crdt] : "${win.to}"[crdt])`;
+      await pause(400);
+      const total = await countRetry(`${journal} AND ${range}`);
+      await pause(350);
+      const medline = await countRetry(`${journal} AND ${range} AND medline[sb]`);
+      out.total = total; out.medline = medline;
+      if (out.inPubMed === null) {
+        if (total > 0) out.inPubMed = true;
+        else { await pause(350); out.inPubMed = (await countRetry(journal)) > 0; }
+      }
+    } catch (e) {
+      console.warn('[Journal MEDLINE] PubMed count failed:', e.message);   // values stay null - shown as Unknown
+    }
+  }
+  result._jMedline = out;
+  return { web: null, data: null };
 }
 
 // PLACEHOLDER - NOT CALLED. Open citation count, kept ready as a fallback if OpenAlex becomes unavailable.

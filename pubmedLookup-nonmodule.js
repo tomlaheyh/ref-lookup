@@ -226,6 +226,12 @@ const PubMedLookup = {
       const medlineDate = result.history?.find(h => h.pubstatus === 'medline')?.date || '';
       data.pubmedMedlineDate = medlineDate;
 
+      // Publisher-supplied dates, used for days to publish. History dates look like
+      // "2020/02/05 00:00"; epubdate looks like "2020 Mar 2" (blank when not supplied).
+      data.pubmedReceivedDate = result.history?.find(h => h.pubstatus === 'received')?.date || '';
+      data.pubmedAcceptedDate = result.history?.find(h => h.pubstatus === 'accepted')?.date || '';
+      data.pubmedEpubDate = result.epubdate || '';
+
       // Store NLM unique ID
       data.pubmedNlmUniqueId = result.nlmuniqueid || '';
 

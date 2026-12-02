@@ -222,6 +222,18 @@ Click the small bar-chart icon (▊▊▊) after the totals, or rest the pointer
       ref: 'https://openalex.org/'
     },
     {
+      label: 'PubMed and MEDLINE share (journal)',
+      description: `<strong>PubMed:</strong> Whether PubMed lists articles from this journal. It can say Yes even when this particular article is not in PubMed.
+<strong>MEDLINE:</strong> The share of the journal's articles added to PubMed this year that have been indexed in MEDLINE, with the counts behind it, for example "21% (768 of 3,679, Jan–Oct 2026)".
+
+The period runs from 1 January to the end of the last finished month, counted by the date each record was created in PubMed. A month is treated as finished three days after it ends, because PubMed takes a day or two to process new records. Until the new year has a finished month, the full previous year is shown.
+
+MEDLINE indexing happens some time after an article enters PubMed, so the share reads low for recent months and rises over time. A low figure for the current year does not by itself mean the journal is poorly indexed.
+
+"N/A" means the journal is not in PubMed, or added nothing in the period. "Unknown" means the PubMed check did not complete. These figures describe the journal, not this article.`,
+      ref: 'https://www.nlm.nih.gov/medline/medline_overview.html'
+    },
+    {
       label: 'ISSN links',
       description: `A journal usually has more than one ISSN — typically one for the print edition and one for the electronic edition — and different sources report different ones. The tool collects every ISSN it can find for the article, from the Registration Agency record and from PubMed (both its ISSN and ESSN fields), removes duplicates, and labels each one <strong>print</strong> or <strong>electronic</strong> where the source says so. Each is linked to its ISSN Portal record, which holds the authoritative journal identity: publisher, country, and linked ISSNs.
 
