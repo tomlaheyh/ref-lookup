@@ -226,6 +226,36 @@ async function _lookupIcite12(pmid) {
   };
 }
 
+// Journal by-year bar chart (OpenAlex sources counts_by_year): the last 10 full
+// years, plus the current unfinished year as a paler bar. A year with no entry
+// gets no bar and reads n/a - never zero.
+function _journalYearSvg(byYear, key) {
+  const thisYear = new Date().getFullYear();
+  const map = new Map((byYear || []).map(y => [y.year, y[key]]));
+  const years = [];
+  for (let y = thisYear - 10; y < thisYear; y++) years.push(y);
+  if (typeof map.get(thisYear) === 'number') years.push(thisYear);
+  const short = n => n >= 999500 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + 'M' : n >= 1e4 ? Math.round(n / 1e3) + 'k' : String(n);
+  const max = Math.max(...years.map(y => map.get(y)).filter(v => typeof v === 'number'), 1);
+  const barW = 36, gap = 6, padL = 10, padT = 18, barAreaH = 80;
+  const W = padL * 2 + years.length * (barW + gap) - gap, H = padT + barAreaH + 20;
+  const font = 'font-family="IBM Plex Mono,monospace"';
+  let s = '';
+  years.forEach((yr, i) => {
+    const v = map.get(yr), x = padL + i * (barW + gap), cx = x + barW / 2, partial = yr === thisYear;
+    if (typeof v === 'number') {
+      const h = Math.max((v / max) * barAreaH, v > 0 ? 3 : 0), top = padT + barAreaH - h;
+      s += `<rect x="${x}" y="${top}" width="${barW}" height="${h}" fill="${partial ? '#9fb9d8' : '#005a8c'}" rx="1.5"><title>${yr}${partial ? ' so far' : ''}: ${v.toLocaleString()}</title></rect>`;
+      s += `<text x="${cx}" y="${top - 4}" text-anchor="middle" font-size="11" ${font} fill="#333" font-weight="600">${short(v)}</text>`;
+    } else {
+      s += `<text x="${cx}" y="${padT + barAreaH - 4}" text-anchor="middle" font-size="10" ${font} fill="#999">n/a</text>`;
+    }
+    s += `<text x="${cx}" y="${padT + barAreaH + 14}" text-anchor="middle" font-size="10" ${font} fill="#888">${yr}</text>`;
+  });
+  s += `<line x1="${padL - 4}" y1="${padT + barAreaH}" x2="${W - padL + 4}" y2="${padT + barAreaH}" stroke="#d8d5cc" stroke-width="1"/>`;
+  return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" style="display:block;">${s}</svg>`;
+}
+
 // Stacked bars from zero, as in the extension: the first bar is the baseline
 // count; each month stacks that month's gain on the total before it. A negative
 // gain (an iCite correction) shows the new, lower total with the drop outlined in red.
@@ -443,6 +473,7 @@ async function handleDOILookup(doiInput) {
       allData._iciteCitations = allData.pubmedCitationCount ?? null;
       allData._iciteRcr = allData.pubmedRCR && allData.pubmedRCR !== '-'
         ? allData.pubmedRCR : null;
+      allData._iciteClin = allData.pubmedClinCitedBy ?? null;
     }
     
     // iCite monthly citations: runs alongside the external checks below
@@ -1165,7 +1196,9 @@ function showDOIModal(result, linksHtml) {
       ? `<a href="${ssUrl}" target="_blank" style="color: #005a8c;">Sem Sch: ${semSchLabel}</a>`
       : `Sem Sch: ${semSchLabel}`;
 
-    const iciteLabel = iciteCites !== null ? String(iciteCites) : 'N/A';
+    let iciteLabel = iciteCites !== null ? String(iciteCites) : 'N/A';
+    const iciteClin = result._iciteClin ?? 0;
+    if (iciteCites !== null && iciteClin > 0) iciteLabel += ` <span title="Cited by ${iciteClin} clinical trials or guidelines (iCite)">(${iciteClin} clin)</span>`;
     const iciteHtml = iciteUrl
       ? `<a href="${iciteUrl}" target="_blank" style="color: #005a8c;">iCite: ${iciteLabel}</a>`
       : `iCite: ${iciteLabel}`;
@@ -1411,28 +1444,6 @@ function showDOIModal(result, linksHtml) {
     html += `<div style="color: #555; font-size: 17px; font-weight: bold; margin-bottom: 6px;">${openAireLabel} &mdash; Popularity: ${pop} &nbsp;|&nbsp; Influence: ${inf} &nbsp;|&nbsp; Impulse: ${imp}</div>`;
   }
 
-  // SJR + DOAJ on one line
-  {
-    const sjrUrl = result._sjrUrl || null;
-    const q = result._sjrQuartile || '';
-    const qPart = q && sjrScore !== null
-      ? ` &middot; <span title="Best quartile ${q}: the journal's best SJR rank among its subject areas (Q1 = top 25%)">${q}</span>`
-      : '';
-    const sjrPart = sjrScore !== null
-      ? (sjrUrl
-          ? `SJR: <a href="${sjrUrl}" target="_blank" style="color: #005a8c;">${sjrScore}</a>${qPart}`
-          : `SJR: ${sjrScore}${qPart}`)
-      : `SJR: N/A`;
-
-    let doajPart = result._doajFound === true ? `DOAJ: Yes` : `DOAJ: No`;
-    if (result._doajFound === true) {
-      if (result._doajApc)     doajPart += ` &nbsp;|&nbsp; APC: ${result._doajApc}`;
-      if (result._doajLicence) doajPart += ` &nbsp;|&nbsp; Licence: ${result._doajLicence}`;
-    }
-
-    html += `<div style="color: #555; font-size: 17px; font-weight: bold; margin-bottom: 6px;">${sjrPart} &nbsp;|&nbsp; ${doajPart}</div>`;
-  }
-
   // Google Scholar | Altmetric | CORE | Dimensions | Connected Papers links line - always show
   {
     const scholarUrl = `https://scholar.google.com/scholar?q=${encodeURIComponent(summaryDoi)}`;
@@ -1510,6 +1521,43 @@ function showDOIModal(result, linksHtml) {
     html += `<div style="color: #555; font-size: 17px; font-weight: bold; margin-bottom: 6px;">Journal: <span style="color: #1a1a18;">${journalLabel}</span></div>`;
   }
 
+  // SJR + DOAJ on one line
+  {
+    const sjrUrl = result._sjrUrl || null;
+    const q = result._sjrQuartile || '';
+    const qPart = q && sjrScore !== null
+      ? ` &middot; <span title="Best quartile ${q}: the journal's best SJR rank among its subject areas (Q1 = top 25%)">${q}</span>`
+      : '';
+    const sjrPart = sjrScore !== null
+      ? (sjrUrl
+          ? `SJR: <a href="${sjrUrl}" target="_blank" style="color: #005a8c;">${sjrScore}</a>${qPart}`
+          : `SJR: ${sjrScore}${qPart}`)
+      : `SJR: N/A`;
+
+    let doajPart = result._doajFound === true ? `DOAJ: Yes` : `DOAJ: No`;
+    // OA fee always shown, one figure: DOAJ when the journal is in DOAJ, otherwise OpenAlex.
+    // In dollars unless the fee is only listed in another currency. N/A = no fee listed.
+    {
+      const inDoaj = result._doajFound === true;
+      const oaApc = (result._oaJournal || {}).apcUsd;
+      const usd = (n) => `$${Number(n).toLocaleString()}`;
+      let fee = 'N/A', feeSrc = '';
+      if (inDoaj && result._doajApc === 'None')                    { fee = 'None'; feeSrc = 'DOAJ'; }
+      else if (inDoaj && typeof result._doajApcUsd === 'number')   { fee = usd(result._doajApcUsd); feeSrc = 'DOAJ'; }
+      else if (typeof oaApc === 'number')                          { fee = usd(oaApc); feeSrc = 'OpenAlex'; }
+      else if (inDoaj)                                             { fee = result._doajApc || 'Unknown'; feeSrc = 'DOAJ'; }
+      const feeTitle = feeSrc
+        ? `The journal's listed fee to publish an article open access (article processing charge), from ${feeSrc}. About the journal, not this article.`
+        : 'No open-access publication fee is listed for this journal by DOAJ or OpenAlex.';
+      doajPart += ` &nbsp;|&nbsp; <span title="${feeTitle}">OA fee: ${escapeHtml(fee)}</span>`;
+    }
+    if (result._doajFound === true) {
+      if (result._doajLicence) doajPart += ` &nbsp;|&nbsp; Licence: ${result._doajLicence}`;
+    }
+
+    html += `<div style="color: #555; font-size: 17px; font-weight: bold; margin-bottom: 6px;">${sjrPart} &nbsp;|&nbsp; ${doajPart}</div>`;
+  }
+
   // Journal-level figures from OpenAlex (same sources/issn call as Country) — always show
   {
     const j = result._oaJournal || {};
@@ -1521,6 +1569,39 @@ function showDOIModal(result, linksHtml) {
       + ` &nbsp;|&nbsp; <span title="Average citations per article for the journal's articles from the previous two years (OpenAlex). About the journal, not this article.">2yr mean cites: ${meanLabel}</span>`
       + ` &nbsp;|&nbsp; <span title="First year the journal published, as recorded by OpenAlex.">First year: ${yearLabel}</span>`
       + ` <span style="color: #999; font-size: 12px; font-weight: normal;">(OpenAlex)</span></div>`;
+
+    // Journal size and total citations (all-time), with a by-year chart icon - always show
+    const worksLabel = j.worksCount   !== null && j.worksCount   !== undefined ? Number(j.worksCount).toLocaleString()   : 'N/A';
+    const citesLabel = j.citedByCount !== null && j.citedByCount !== undefined ? Number(j.citedByCount).toLocaleString() : 'N/A';
+    const thisYear = new Date().getFullYear();
+    const jRows = (j.byYear || []).filter(y => y.year >= thisYear - 10);
+    const hasJChart = jRows.some(y => typeof y.works === 'number' || typeof y.cites === 'number');
+    const hasPartial = jRows.some(y => y.year === thisYear && (typeof y.works === 'number' || typeof y.cites === 'number'));
+    const jChartId = `cite-chart-j-${(summaryDoi || '').replace(/[^a-zA-Z0-9]/g, '-')}`;
+    const jColor = hasJChart ? '#005a8c' : '#ccc';
+    const jAttrs = hasJChart
+      ? `onclick="_toggleCiteChart('${jChartId}')" onmouseenter="_citeChartHoverStart('${jChartId}')" onmouseleave="_citeChartHoverEnd('${jChartId}')" title="Show the journal's works and citations by year (OpenAlex)" style="cursor:pointer;`
+      : `title="No by-year journal data available" style="cursor:default;`;
+    const jIcon = `<span ${jAttrs} vertical-align:middle; margin-left:6px; display:inline-block;"><svg width="16" height="14" viewBox="0 0 16 14" style="vertical-align:middle;"><rect x="1" y="8" width="3" height="5" fill="${jColor}" rx="0.5"/><rect x="6" y="4" width="3" height="9" fill="${jColor}" rx="0.5"/><rect x="11" y="1" width="3" height="12" fill="${jColor}" rx="0.5"/></svg></span>`;
+    html += `<div style="color: #555; font-size: 17px; font-weight: bold; margin-bottom: 6px;">`
+      + `<span title="Everything OpenAlex lists for the journal since it began, including letters, editorials and corrections. About the journal, not this article.">Journal works: ${worksLabel}</span>`
+      + ` &nbsp;|&nbsp; <span title="All citations ever received by the journal's works (OpenAlex). About the journal, not this article.">Total cites: ${citesLabel}</span>`
+      + ` ${jIcon} <span style="color: #999; font-size: 12px; font-weight: normal;">(OpenAlex)</span></div>`;
+
+    // Hidden journal by-year chart - opened by the icon above
+    if (hasJChart) {
+      const head = (t) => `<div style="font-family:IBM Plex Mono,monospace; font-size:12px; font-weight:600; color:#555; margin-top:10px;">${t}</div>`;
+      html += `<div id="${jChartId}" style="display:none; background:#fafaf8; border:1.5px solid #d8d5cc; padding:14px 16px; margin-bottom:10px; position:relative;">
+        <button onclick="_closeCiteChart('${jChartId}')" style="position:absolute; top:6px; right:10px; background:none; border:none; font-size:18px; font-weight:bold; color:#999; cursor:pointer; line-height:1; padding:0;" onmouseover="this.style.color='#333'" onmouseout="this.style.color='#999'">&times;</button>
+        <div style="font-family:IBM Plex Mono,monospace; font-size:12px; font-weight:600; color:#005a8c; margin-bottom:4px; letter-spacing:0.5px;">JOURNAL BY YEAR <span style="font-size:11px; font-weight:normal; color:#999;">(OpenAlex)</span></div>
+        <div style="font-family:IBM Plex Mono,monospace; font-size:11px; color:#777;">About the journal, not this article. Works include letters, editorials and corrections.</div>
+        ${head('Works published per year')}
+        <div style="overflow-x:auto; margin-top:4px;">${_journalYearSvg(jRows, 'works')}</div>
+        ${head("Citations received per year (to all the journal's works)")}
+        <div style="overflow-x:auto; margin-top:4px;">${_journalYearSvg(jRows, 'cites')}</div>
+        ${hasPartial ? `<div style="font-family:IBM Plex Mono,monospace; font-size:11px; color:#555; margin-top:8px;"><span style="display:inline-block; width:10px; height:10px; margin-right:4px; vertical-align:-1px; background:#9fb9d8"></span>${thisYear} so far (year not finished)</div>` : ''}
+      </div>`;
+    }
   }
 
   // ISSNs with links — always show, label as print/electronic when type data is available
@@ -2043,6 +2124,13 @@ async function checkAllDOILinks(doi, result) {
         hIndex:    typeof st.h_index === 'number' ? st.h_index : null,
         mean2yr:   typeof st['2yr_mean_citedness'] === 'number' ? st['2yr_mean_citedness'] : null,
         firstYear: typeof json.first_publication_year === 'number' ? json.first_publication_year : null,
+        worksCount:   typeof json.works_count === 'number' ? json.works_count : null,
+        citedByCount: typeof json.cited_by_count === 'number' ? json.cited_by_count : null,
+        apcUsd:       typeof json.apc_usd === 'number' ? json.apc_usd : null,
+        // Last 10 full years plus the current (unfinished) year, for the journal chart
+        byYear: (Array.isArray(json.counts_by_year) ? json.counts_by_year : [])
+          .filter(y => y.year >= new Date().getFullYear() - 10)
+          .map(y => ({ year: y.year, works: y.works_count ?? null, cites: y.cited_by_count ?? null })),
       };
       return json.country_code || null;
     }),
@@ -2600,6 +2688,25 @@ async function checkSemanticScholar(doi, result) {
   }
 }
 
+// PLACEHOLDER - NOT CALLED. Open citation count, kept ready as a fallback if OpenAlex becomes unavailable.
+// To use: add to the Promise.all in checkAllDOILinks and display result._openCitCitations.
+// Browser (CORS) access is untested. No token needed.
+// Test: https://api.opencitations.net/index/v2/citation-count/doi:10.1056/NEJMoa1511939
+async function checkOpenCitations(doi, result) {
+  const apiUrl = `https://api.opencitations.net/index/v2/citation-count/doi:${doi}`;
+  try {
+    const response = await fetch(apiUrl);
+    if (!response.ok) return { web: null, data: null };
+    const data = await response.json();
+    // Response shape: [{ "count": "5681" }] - count is a string
+    const n = parseInt(data?.[0]?.count, 10);
+    if (result) result._openCitCitations = isNaN(n) ? null : n;
+    return { web: null, data: apiUrl };
+  } catch (error) {
+    return { web: null, data: null };
+  }
+}
+
 // Test: https://api.unpaywall.org/v2/10.1016/S0140-6736(24)02679-5?email=pubmedcitationbar@gmail.com
 async function checkUnpaywall(doi, result) {
   const UNPAYWALL_EMAIL = 'pubmedcitationbar@gmail.com'; // TODO: replace with dedicated app email
@@ -2703,6 +2810,8 @@ async function checkDOAJJournal(issns, result) {
         if (result) {
           result._doajFound   = true;
           result._doajApc     = apcStr;
+          const usdApc = (j?.apc?.max || []).find(m => m.currency === 'USD');
+          result._doajApcUsd  = typeof usdApc?.price === 'number' ? usdApc.price : null;
           result._doajLicence = lic;
         }
         return;

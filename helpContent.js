@@ -155,7 +155,7 @@ Note: SJR measures journal-level visibility, not individual article quality. It 
 <strong>OpenAlex:</strong> Open bibliometric database built from multiple sources including CrossRef and MAG.
 <strong>OpenAlex-FWCI:</strong> Field-Weighted Citation Impact — the ratio of citations received to citations expected for the publication year, document type, and subfield. An FWCI of 1.0 means average for its field; above 1.0 means more cited than expected. Not reported for papers under 1 year old, shown as "&lt;1 Year" (too few citations for a meaningful comparison). After the number, a tag shows where the paper ranks against those same papers: Top 1%, Top 10% or Not top 10%.
 <strong>Semantic Scholar:</strong> AI-powered academic search. Also reports "influential citations" — citations where the citing paper meaningfully builds on this work, detected via machine learning.
-<strong>iCite:</strong> NIH's citation analysis tool. Only available for articles with a PubMed ID (PMID).
+<strong>iCite:</strong> NIH's citation analysis tool. Only available for articles with a PubMed ID (PMID). When clinical trials or guidelines cite the article, their number follows in brackets, for example "(8 clin)".
 
 Click the small bar-chart icon (▊▊▊) at the beginning of the citations line to see a "Citations by Year" chart (from OpenAlex). Resting the pointer on the icon for about a second opens the same chart without clicking; it then stays put until you close it with the ×, click elsewhere, or open another chart. Only one chart is open at a time. The chart shows the last 10 years of data; for older articles, earlier citations are noted separately. The icon is greyed out when there are no citations. Below the chart, a "View citing articles" link opens OpenAlex filtered to the last two years of citing works — you can adjust the year range and other filters directly on OpenAlex.`,
       ref: 'https://icite.od.nih.gov/'
@@ -192,8 +192,34 @@ These are percentile-based classes, not raw counts.`,
     },
     {
       label: 'DOAJ = Directory of Open Access Journals',
-      description: 'Indicates whether the journal is listed in DOAJ, a curated index of reputable open access journals. When found, also shows the journal\'s APC (Article Processing Charge) and licence type (e.g. CC BY). "No" means the journal was looked up but not found in DOAJ.',
+      description: 'Indicates whether the journal is listed in DOAJ, a curated index of reputable open access journals. When found, also shows the licence type (e.g. CC BY). The fee is covered under "OA fee" below. "No" means the journal was looked up but not found in DOAJ.',
       ref: 'https://doaj.org/'
+    },
+    {
+      label: 'OA fee = open access publication fee',
+      description: `The journal's listed fee to publish an article open access, also called its Article Processing Charge (APC). For a journal in DOAJ the figure comes from DOAJ; otherwise it comes from OpenAlex, which also lists fees for some subscription journals that offer a paid open-access option. It is shown in US dollars unless the fee is only listed in another currency. "None" means DOAJ records that the journal charges no fee. "N/A" means no fee is listed, which is not the same as free. Rest the pointer on the figure to see which source it came from. This is the journal's list price, not what was paid for this article.`,
+      ref: 'https://openalex.org/'
+    },
+    {
+      label: 'Journal h-index, 2yr mean cites and First year',
+      description: `Three figures about the journal, from OpenAlex.
+
+<strong>Journal h-index:</strong> The largest number h such that h of the journal's articles have at least h citations each. A journal with an h-index of 200 has 200 articles cited at least 200 times.
+<strong>2yr mean cites:</strong> Average citations per article for the journal's articles from the previous two years. It is an open counterpart to the Journal Impact Factor, but the two are calculated from different data and will not match.
+<strong>First year:</strong> The first year the journal published, as recorded by OpenAlex.
+
+A missing value shows N/A, never zero. These figures describe the journal, not this article.`,
+      ref: 'https://openalex.org/'
+    },
+    {
+      label: 'Journal works, Total cites and the by-year chart',
+      description: `Two all-time totals for the journal, from OpenAlex.
+
+<strong>Journal works:</strong> Everything OpenAlex lists for the journal since it began, including letters, editorials and corrections, so it runs higher than a count of research articles.
+<strong>Total cites:</strong> All citations ever received by those works.
+
+Click the small bar-chart icon (▊▊▊) after the totals, or rest the pointer on it for about a second, to open a "Journal by Year" panel with two charts: works published per year and citations received per year, for the last 10 full years. The current year is added as a paler bar marked "so far", because the year is not finished. Large numbers above the bars are shortened (592k, 1.2M); rest the pointer on a bar for the exact figure. A year with no data shows n/a, never zero. The icon is greyed out when OpenAlex has no by-year data. These figures describe the journal, not this article.`,
+      ref: 'https://openalex.org/'
     },
     {
       label: 'ISSN links',

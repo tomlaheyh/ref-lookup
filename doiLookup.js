@@ -747,7 +747,23 @@ const DOILookup = {
     if (crossRefData.relation) {
       data.raRelation = JSON.stringify(crossRefData.relation);
     }
-    
+
+    // Preprint / published-version links (Crossref only).
+    // EXTRACTED BUT NOT DISPLAYED OR USED ANYWHERE - held for analysis of how often
+    // Crossref actually carries these links before deciding whether to show them.
+    // Known gaps (Dec 2026 spot check): two bioRxiv preprints with Nature-journal
+    // versions had no is-preprint-of link; has-review can be F1000 recommendations
+    // (10.3410/f.*), not peer-review reports.
+    // Test: https://api.crossref.org/works/10.1101/030338
+    {
+      const relDois = (key) => (crossRefData.relation?.[key] || [])
+        .filter(r => r['id-type'] === 'doi' && r.id).map(r => r.id);
+      data.raIsPreprint  = crossRefData.type === 'posted-content' && crossRefData.subtype === 'preprint';
+      data.raPreprintOf  = relDois('is-preprint-of');  // on a preprint: DOI(s) of the published article
+      data.raHasPreprint = relDois('has-preprint');    // on an article: DOI(s) of its preprint
+      data.raHasReview   = relDois('has-review');      // DOI(s) of registered reviews
+    }
+
     // Funding
     if (crossRefData.funder) {
       data.raFunder = JSON.stringify(crossRefData.funder);

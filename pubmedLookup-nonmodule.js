@@ -277,6 +277,10 @@ const PubMedLookup = {
         ? item.relative_citation_ratio.toFixed(2) 
         : '-';
       data.pubmedNIHPercentile = item.nih_percentile || 'N/A';
+      // cited_by_clin: PMIDs of clinical articles citing this paper (null when none)
+      const clin = item.cited_by_clin;
+      data.pubmedClinCitedBy = Array.isArray(clin) ? clin.length
+        : typeof clin === 'string' ? clin.split(/\s+/).filter(Boolean).length : 0;
       data.pubmedCitationCountFallback = false;
       data.pubmedCitationCountUnavailable = false;
 
