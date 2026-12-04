@@ -15,7 +15,9 @@ async function _loadSJRCache() {
 
   _sjrCacheLoading = (async () => {
     try {
-      const response = await fetch('./SJR.csv');
+      // sjr_key_fields.csv: ISSN1, ISSN2, Sourceid, SJR, BestQuartile, Categories, Rank.
+      // Built from sjr_all.csv (the full SCImago export). Columns are read by position.
+      const response = await fetch('./sjr_key_fields.csv');
       if (!response.ok) { _sjrCache = new Map(); return _sjrCache; }
       const csvText = await response.text();
       const lines = csvText.split('\n');
@@ -36,6 +38,7 @@ async function _loadSJRCache() {
         const entry = {
           sjr: isNaN(sjrValue) ? null : sjrValue.toFixed(2),
           quartile,
+          categories: (cols[5] || '').trim(),   // e.g. "Hematology (Q1); Oncology (Q1)"
           sourceid,
           web: `https://www.scimagojr.com/journalsearch.php?q=${sourceid}&tip=sid&clean=0#:~:text=External%20Cites%20per%20Doc`,
         };
@@ -226,6 +229,24 @@ async function _lookupIcite12(pmid) {
   };
 }
 
+// SCImago quartile in plain words. A quartile is the journal's standing among the
+// journals of ONE subject category by SJR: Q1 is the best quarter of that category.
+// The page shows these words everywhere instead of Q1-Q4.
+function _sjrBand(q) {
+  return { Q1: 'top 25%', Q2: '25–50%', Q3: '50–75%', Q4: 'bottom 25%' }[q] || '';
+}
+
+// "Hematology (Q1); Oncology (Q1)" -> [{ name, band }], in the file's order
+// (best quartile first, then alphabetical - NOT the journal's main subject first).
+// A category SCImago lists with no quartile gets band "none", shown as "(none)":
+// leaving the bracket off would look like missing data.
+function _sjrCategories(text) {
+  return String(text || '').split(';').map(c => c.trim()).filter(Boolean).map(c => {
+    const m = c.match(/^(.*?)\s*\((Q[1-4])\)$/);
+    return m ? { name: m[1].trim(), band: _sjrBand(m[2]) } : { name: c, band: 'none' };
+  });
+}
+
 // Strict date reader for days to publish. Returns a day number (days since 1970, UTC)
 // only when the text holds a full day, month and year; anything else returns null.
 // A month-only date ("2020 Apr") would put an interval out by up to a month, and an
@@ -246,10 +267,19 @@ function _parseFullDate(text) {
   return Math.round(ms / 86400000);
 }
 
-// Days to publish for one article (DOI), using the best available source for each date:
-//   received, accepted : PubMed history first (structured), then Crossref assertions (free text)
-//   published          : registration agency published-online, then PubMed electronic date,
-//                        then the print date. PubMed's own "added to PubMed" dates are never used.
+// Days to publish for one article (DOI). ONE source per article, never mixed:
+// all three dates come from PubMed, or all three come from Crossref.
+//   Article in PubMed     : PubMed dates. Fallback: when PubMed has neither a received
+//                           nor an accepted date and Crossref has at least one of them,
+//                           the whole article switches to Crossref dates.
+//       received, accepted : PubMed history
+//       published          : history "aheadofprint", then epubdate (both Online),
+//                            then the journal issue date (Print)
+//   Article not in PubMed : registration agency (Crossref) dates only.
+//       received, accepted : Crossref assertions (free text)
+//       published          : published-online (Online), then published-print (Print)
+// A Print date can be later than the day the article first appeared online.
+// PubMed's own "added to PubMed" dates (pubmed, entrez, medline) are never used.
 // total = received to published; review = received to accepted; production = accepted to published.
 // An interval is null (shown N/A) when a date is missing or the dates are out of order.
 function _daysToPublish(result) {
@@ -265,9 +295,23 @@ function _daysToPublish(result) {
   if (!Array.isArray(assertions)) assertions = [];
   const assertVal = (re) => (assertions.find(a => re.test(a.name || '') || re.test(a.label || '')) || {}).value || '';
   const ra = result.doiOrgRa || 'registration agency';
-  const received  = pick([[result.pubmedReceivedDate, 'PubMed'], [assertVal(/^(date[_ ])?received$/i), 'Crossref']]);
-  const accepted  = pick([[result.pubmedAcceptedDate, 'PubMed'], [assertVal(/^(date[_ ])?accepted$/i), 'Crossref']]);
-  const published = pick([[result.raPublishedOnline, ra, 'Online'], [result.pubmedEpubDate, 'PubMed', 'Online'], [result.raPublishedPrint, ra, 'Print']]);
+  const inPubMed = !!result.pubmedPMID;
+  const pm = {
+    received:  pick([[result.pubmedReceivedDate, 'PubMed']]),
+    accepted:  pick([[result.pubmedAcceptedDate, 'PubMed']]),
+    published: pick([[result.pubmedAheadOfPrintDate, 'PubMed', 'Online'], [result.pubmedEpubDate, 'PubMed', 'Online'], [result.pubmedIssueDate, 'PubMed', 'Print']])
+  };
+  const cr = {
+    received:  pick([[assertVal(/^(date[_ ])?received$/i), 'Crossref']]),
+    accepted:  pick([[assertVal(/^(date[_ ])?accepted$/i), 'Crossref']]),
+    published: pick([[result.raPublishedOnline, ra, 'Online'], [result.raPublishedPrint, ra, 'Print']])
+  };
+  // Choose ONE set. PubMed wins for a PubMed article unless it has no review dates and Crossref does.
+  const use = !inPubMed ? cr
+    : (pm.received || pm.accepted) ? pm
+    : (cr.received || cr.accepted) ? cr
+    : pm;
+  const { received, accepted, published } = use;
   const span = (a, b) => (a && b && b.n >= a.n) ? b.n - a.n : null;
   // An accepted date that falls outside received..published is suspect: withhold both legs.
   const accOk = accepted && (!received || accepted.n >= received.n) && (!published || published.n >= accepted.n);
@@ -607,11 +651,10 @@ function _buildTextOverview(result, ctx) {
   const journal = ctx.summaryJournal ? `<i>${escapeHtml(ctx.summaryJournal)}</i>` : null;
   const sjr = ctx.sjrScore;
   const q = result._sjrQuartile || '';
-  const qText = { Q1: 'in the top quarter of journals in its field', Q2: 'in the second quarter of journals in its field',
-                  Q3: 'in the third quarter of journals in its field', Q4: 'in the bottom quarter of journals in its field' }[q];
+  const qText = { Q1: 'in the top 25%', Q2: 'in the 25–50% band', Q3: 'in the 50–75% band', Q4: 'in the bottom 25%' }[q];
   if (year || journal) {
     let s = 'Published' + (year ? ` in ${year}` : '') + (journal ? ` in ${journal}` : '');
-    if (sjr !== null && qText) s += `, a ${q} journal, meaning it ranks ${qText} by SJR score (${sjr})`;
+    if (sjr !== null && qText) s += `, a journal that ranks ${qText} of journals in its best subject category by SJR score (${sjr})`;
     else if (sjr !== null)     s += `, with an SJR score of ${sjr}`;
     p1.push(s + '.');
   }
@@ -1556,7 +1599,7 @@ function showDOIModal(result, linksHtml) {
     authorBlockTop('Last Author', null, null, null, null, null, null, null);
   }
   if (firstMetrics || lastMetrics) {
-    html += '<div style="color: #888880; font-size: 12px; font-weight: 300; margin-top: 4px; font-style: italic;">Author indexes are from OpenAlex. When one ORCID has several OpenAlex profiles (duplicates), the profile with the most works is used.</div>';
+    html += '<div style="color: #888880; font-size: 12px; font-weight: 300; margin-top: 4px; margin-bottom: 10px; font-style: italic;">Author indexes are from OpenAlex. When one ORCID has several OpenAlex profiles (duplicates), the profile with the most works is used.</div>';
   }
   html += '</div>';
 
@@ -1579,7 +1622,7 @@ function showDOIModal(result, linksHtml) {
     const sjrUrl = result._sjrUrl || null;
     const q = result._sjrQuartile || '';
     const qPart = q && sjrScore !== null
-      ? ` &middot; <span title="Best quartile ${q}: the journal's best SJR rank among its subject areas (Q1 = top 25%)">${q}</span>`
+      ? ` &middot; <span title="The journal's best standing across its subject categories: by SJR it is in the ${_sjrBand(q)} of journals in that category (SCImago quartile ${q}). The Categories line lists each one.">${_sjrBand(q)}</span>`
       : '';
     const sjrPart = sjrScore !== null
       ? (sjrUrl
@@ -1588,27 +1631,80 @@ function showDOIModal(result, linksHtml) {
       : `SJR: N/A`;
 
     let doajPart = result._doajFound === true ? `DOAJ: Yes` : `DOAJ: No`;
-    // OA fee always shown, one figure: DOAJ when the journal is in DOAJ, otherwise OpenAlex.
+    // Publish fee always shown, one figure: DOAJ when the journal is in DOAJ, otherwise OpenAlex.
     // In dollars unless the fee is only listed in another currency. N/A = no fee listed.
+    // The bracket says what kind of fee it is:
+    //   fully open-access journal (in DOAJ, or OpenAlex is_oa true) : "$2,390 (required)" or "none (open access)"
+    //   subscription journal with an open-access option             : "none (subscription) or $12,690 (open access)"
+    // "none (subscription)" means no open-access charge on that route. It is NOT "$0":
+    // page, colour or submission charges are not in any source we use.
     {
       const inDoaj = result._doajFound === true;
-      const oaApc = (result._oaJournal || {}).apcUsd;
+      const oaJ = result._oaJournal || {};
+      const oaApc = oaJ.apcUsd;
+      const fullyOa = inDoaj ? true : (typeof oaJ.isOa === 'boolean' ? oaJ.isOa : null);
       const usd = (n) => `$${Number(n).toLocaleString()}`;
-      let fee = 'N/A', feeSrc = '';
-      if (inDoaj && result._doajApc === 'None')                    { fee = 'None'; feeSrc = 'DOAJ'; }
-      else if (inDoaj && typeof result._doajApcUsd === 'number')   { fee = usd(result._doajApcUsd); feeSrc = 'DOAJ'; }
-      else if (typeof oaApc === 'number')                          { fee = usd(oaApc); feeSrc = 'OpenAlex'; }
-      else if (inDoaj)                                             { fee = result._doajApc || 'Unknown'; feeSrc = 'DOAJ'; }
-      const feeTitle = feeSrc
-        ? `The journal's listed fee to publish an article open access (article processing charge), from ${feeSrc}. About the journal, not this article.`
-        : 'No open-access publication fee is listed for this journal by DOAJ or OpenAlex.';
-      doajPart += ` &nbsp;|&nbsp; <span title="${feeTitle}">OA fee: ${escapeHtml(fee)}</span>`;
+      const about = ' About the journal, not this article.';
+      let fee = 'N/A';
+      let feeTitle = 'No publication fee is listed for this journal by DOAJ or OpenAlex. That is not the same as free.';
+      if (inDoaj && result._doajApc === 'None') {
+        fee = 'none (open access)';
+        feeTitle = 'DOAJ records that this open-access journal charges authors no publication fee.' + about;
+      } else {
+        let amount = null, feeSrc = '';
+        if (inDoaj && typeof result._doajApcUsd === 'number')                       { amount = usd(result._doajApcUsd); feeSrc = 'DOAJ'; }
+        else if (typeof oaApc === 'number' && oaApc > 0)                            { amount = usd(oaApc); feeSrc = 'OpenAlex'; }
+        else if (inDoaj && result._doajApc && result._doajApc !== 'Unknown')        { amount = result._doajApc; feeSrc = 'DOAJ'; }
+        if (amount && fullyOa === true) {
+          fee = `${amount} (required)`;
+          feeTitle = `Every article in this journal is open access, so every author is charged this fee. List price, from ${feeSrc}.` + about;
+        } else if (amount && fullyOa === false) {
+          fee = `none (subscription) or ${amount} (open access)`;
+          feeTitle = `This journal publishes behind a paywall at no open-access charge, or makes the article free to read for the fee shown. List price, from ${feeSrc}. Other charges, such as page or colour fees, may apply and are not in our data.` + about;
+        } else if (amount) {
+          fee = `${amount} (open access)`;
+          feeTitle = `The journal's listed open-access fee, from ${feeSrc}. Whether every author must pay it could not be determined.` + about;
+        } else if (inDoaj) {
+          fee = 'Unknown';
+          feeTitle = 'DOAJ lists this open-access journal but gives no fee amount.' + about;
+        } else if (oaApc === 0 && fullyOa === true) {
+          fee = 'none (open access)';
+          feeTitle = 'OpenAlex lists this open-access journal with a publication fee of zero.' + about;
+        }
+      }
+      doajPart += ` &nbsp;|&nbsp; <span title="${escapeHtml(feeTitle)}">Publish fee: ${escapeHtml(fee)}</span>`;
     }
     if (result._doajFound === true) {
       if (result._doajLicence) doajPart += ` &nbsp;|&nbsp; Licence: ${result._doajLicence}`;
     }
 
     html += `<div style="color: #555; font-size: 17px; font-weight: bold; margin-bottom: 6px;">${sjrPart} &nbsp;|&nbsp; ${doajPart}</div>`;
+  }
+
+  // SJR subject categories (journal) — always show. Name first, then the journal's standing
+  // in that category in plain words. The first three sit on the line; with more, "+N more"
+  // opens a panel listing them all (same open/close behaviour as the chart icons).
+  {
+    const cats = _sjrCategories(result._sjrCategories);
+    const fmtCat = (c) => `${escapeHtml(c.name)} (${c.band})`;
+    const catTitle = "SCImago subject categories for the journal. The bracket is where the journal's SJR falls among the journals in that category: top 25% is the best quarter. (none) means SCImago gives no standing for that category. About the journal, not this article.";
+    let catLine = 'N/A', catPanel = '';
+    if (cats.length) {
+      catLine = cats.slice(0, 3).map(fmtCat).join(' &middot; ');
+      if (cats.length > 3) {
+        const catId = `cite-chart-cat-${(summaryDoi || '').replace(/[^a-zA-Z0-9]/g, '-')}`;
+        catLine += ` <span onclick="_toggleCiteChart('${catId}')" onmouseenter="_citeChartHoverStart('${catId}')" onmouseleave="_citeChartHoverEnd('${catId}')" style="color:#005a8c; cursor:pointer; white-space:nowrap;">+${cats.length - 3} more</span>`;
+        const catRows = cats.map(c =>
+          `<div style="display:flex; justify-content:space-between; gap:16px; padding:3px 0; border-bottom:1px solid #eee;"><span>${escapeHtml(c.name)}</span><span style="white-space:nowrap; color:#333; font-weight:600;">${c.band}</span></div>`).join('');
+        catPanel = `<div id="${catId}" style="display:none; background:#fafaf8; border:1.5px solid #d8d5cc; padding:14px 16px; margin-bottom:10px; position:relative;">
+        <button onclick="_closeCiteChart('${catId}')" style="position:absolute; top:6px; right:10px; background:none; border:none; font-size:18px; font-weight:bold; color:#999; cursor:pointer; line-height:1; padding:0;" onmouseover="this.style.color='#333'" onmouseout="this.style.color='#999'">&times;</button>
+        <div style="font-family:IBM Plex Mono,monospace; font-size:12px; font-weight:600; color:#005a8c; margin-bottom:4px; letter-spacing:0.5px;">ALL ${cats.length} CATEGORIES <span style="font-size:11px; font-weight:normal; color:#999;">(SCImago)</span></div>
+        <div style="font-family:IBM Plex Mono,monospace; font-size:11px; color:#777; margin-bottom:8px;">Where the journal's SJR falls among the journals in each category. About the journal, not this article.</div>
+        <div style="font-size:14px; color:#555; max-width:560px;">${catRows}</div>
+      </div>`;
+      }
+    }
+    html += `<div style="color: #555; font-size: 17px; font-weight: bold; margin-bottom: 6px;"><span title="${escapeHtml(catTitle)}">Categories:</span> ${catLine}</div>` + catPanel;
   }
 
   // DOI days to publish (this article, not the journal) — always show
@@ -2213,6 +2309,7 @@ async function checkAllDOILinks(doi, result) {
         worksCount:   typeof json.works_count === 'number' ? json.works_count : null,
         citedByCount: typeof json.cited_by_count === 'number' ? json.cited_by_count : null,
         apcUsd:       typeof json.apc_usd === 'number' ? json.apc_usd : null,
+        isOa:         typeof json.is_oa === 'boolean' ? json.is_oa : null,   // true = fully open-access journal
         // Last 10 full years plus the current (unfinished) year, for the journal chart
         byYear: (Array.isArray(json.counts_by_year) ? json.counts_by_year : [])
           .filter(y => y.year >= new Date().getFullYear() - 10)
@@ -2319,6 +2416,7 @@ async function checkAllDOILinks(doi, result) {
   result._sjrScore = sjrResult ? sjrResult.sjr : null;
   result._sjrUrl   = sjrResult ? sjrResult.web : null;
   result._sjrQuartile = sjrResult ? (sjrResult.quartile || '') : '';
+  result._sjrCategories = sjrResult ? (sjrResult.categories || '') : '';
   // Attach Semantic Scholar web URL to result for citation link
   result._semSchUrl = semanticscholar.web || null;
   
@@ -2639,7 +2737,7 @@ async function checkAllDOILinks(doi, result) {
     : '<span style="color: #ccc;">Web</span>';
   html += ' | ';
   html += sjr.data && sjr.data !== 'N/A'
-    ? `<span style="color: #333;">${sjr.data}${result._sjrQuartile ? ` &middot; <span title="Best quartile ${result._sjrQuartile}: the journal's best SJR rank among its subject areas (Q1 = top 25%)">${result._sjrQuartile}</span>` : ''}</span>`
+    ? `<span style="color: #333;">${sjr.data}${result._sjrQuartile ? ` &middot; <span title="The journal's best standing across its subject categories: by SJR it is in the ${_sjrBand(result._sjrQuartile)} of journals in that category (SCImago quartile ${result._sjrQuartile}).">${_sjrBand(result._sjrQuartile)}</span>` : ''}</span>`
     : '<span style="color: #ccc;">N/A</span>';
   html += '</div>';
   row('OpenAlex', openalex.web, openalex.data);

@@ -230,7 +230,9 @@ const PubMedLookup = {
       // "2020/02/05 00:00"; epubdate looks like "2020 Mar 2" (blank when not supplied).
       data.pubmedReceivedDate = result.history?.find(h => h.pubstatus === 'received')?.date || '';
       data.pubmedAcceptedDate = result.history?.find(h => h.pubstatus === 'accepted')?.date || '';
+      data.pubmedAheadOfPrintDate = result.history?.find(h => h.pubstatus === 'aheadofprint')?.date || '';
       data.pubmedEpubDate = result.epubdate || '';
+      data.pubmedIssueDate = result.pubdate || '';   // journal issue date, e.g. "2025 Jan 25" or "2020 Apr"
 
       // Store NLM unique ID
       data.pubmedNlmUniqueId = result.nlmuniqueid || '';

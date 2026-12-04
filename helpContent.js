@@ -1,9 +1,9 @@
 // helpContent.js - Help text and styles for Awesome DOI-Ref-Lookup
-// Ver 1.6 Jul-2026
+// Ver 1.7 Dec-2026
 
 const DOIHelp = {
 
-  version: '1.6 — Jul 2026',
+  version: '1.7 — Dec 2026',
 
   helpItems: [
     // =====================
@@ -187,18 +187,57 @@ These are percentile-based classes, not raw counts.`,
     {
       section: 'Journal-Level Data',
       label: 'SJR = SCImago Journal Rank',
-      description: 'A widely respected, free journal ranking. SJR measures journal visibility using an algorithm similar to Google\'s PageRank™, analyzing citation networks across Scopus-indexed journals. The score is looked up from a bundled CSV file matched by ISSN. The link goes to the journal\'s SCImago charts page. New rankings are published once a year (usually in April).',
+      description: 'A widely respected, free journal ranking. SJR measures journal visibility using an algorithm similar to Google\'s PageRank™, analyzing citation networks across Scopus-indexed journals. The score is looked up from a bundled CSV file matched by ISSN. The link goes to the journal\'s SCImago charts page. New rankings are published once a year (usually in April). After the score the page shows the journal\'s best standing across its subject categories, for example "top 25%" (SCImago calls this quartile Q1). The Categories line below lists each category.',
+      ref: 'https://www.scimagojr.com/aboutus.php'
+    },
+    {
+      label: 'Categories (SJR subject categories)',
+      description: `The subject categories SCImago files the journal under. Each is followed by where the journal stands among the journals in that category by SJR score.
+
+<strong>top 25%:</strong> The best quarter of the category (SCImago quartile Q1).
+<strong>25–50% and 50–75%:</strong> The second and third quarters (Q2 and Q3).
+<strong>bottom 25%:</strong> The lowest quarter (Q4).
+<strong>(none):</strong> SCImago lists the category but gives no standing for it.
+
+The standing is relative to each category, so one journal can be in the top 25% of one category and lower in another with the same SJR score. Categories are listed best standing first, then alphabetically. The order does not show which subject is the main one for the journal.
+
+The first three are shown. When there are more, click "+N more", or rest the pointer on it for about a second, to open the full list. N/A means the journal is not in the SCImago file. This describes the journal, not this article.`,
       ref: 'https://www.scimagojr.com/aboutus.php'
     },
     {
       label: 'DOAJ = Directory of Open Access Journals',
-      description: 'Indicates whether the journal is listed in DOAJ, a curated index of reputable open access journals. When found, also shows the licence type (e.g. CC BY). The fee is covered under "OA fee" below. "No" means the journal was looked up but not found in DOAJ.',
+      description: 'Indicates whether the journal is listed in DOAJ, a curated index of reputable open access journals. When found, also shows the licence type (e.g. CC BY). The fee is covered under "Publish fee" below. "No" means the journal was looked up but not found in DOAJ.',
       ref: 'https://doaj.org/'
     },
     {
-      label: 'OA fee = open access publication fee',
-      description: `The journal's listed fee to publish an article open access, also called its Article Processing Charge (APC). For a journal in DOAJ the figure comes from DOAJ; otherwise it comes from OpenAlex, which also lists fees for some subscription journals that offer a paid open-access option. It is shown in US dollars unless the fee is only listed in another currency. "None" means DOAJ records that the journal charges no fee. "N/A" means no fee is listed, which is not the same as free. Rest the pointer on the figure to see which source it came from. This is the journal's list price, not what was paid for this article.`,
+      label: 'Publish fee',
+      description: `What the journal charges an author to publish an article. The wording after the amount says what kind of fee it is.
+
+<strong>$2,390 (required):</strong> Every article in the journal is open access, so every author is charged this fee.
+<strong>none (subscription) or $12,690 (open access):</strong> The journal offers two routes. An article can be published behind the paywall with no open-access charge, or made free for everyone to read for the fee shown.
+<strong>none (open access):</strong> An open-access journal that charges authors nothing.
+<strong>N/A:</strong> No fee is listed. That is not the same as free.
+
+"None" means there is no open-access charge on that route. It is not a promise of $0: some journals also bill page, colour or submission charges, and those are not in any source this page uses.
+
+For a journal in DOAJ the figure comes from DOAJ; otherwise it comes from OpenAlex. It is shown in US dollars unless the fee is only listed in another currency. Rest the pointer on the figure to see the source. This is the journal's list price, not what was paid for this article.`,
       ref: 'https://openalex.org/'
+    },
+    {
+      label: 'DOI days to publish',
+      description: `How long this article took from arriving at the journal to being published. It is a figure for this one article (this DOI), not an average for the journal, and a single article can be much faster or slower than the journal's norm.
+
+The line shows the total and its two parts, for example "26 (review 14, production 12)", followed by the dates used.
+<strong>Total:</strong> Days from received to published.
+<strong>Review:</strong> Days from received to accepted.
+<strong>Production:</strong> Days from accepted to published.
+
+<strong>Where the dates come from:</strong> All the dates for one article come from a single source and are never mixed. For an article in PubMed, PubMed's dates are used: the received and accepted dates the publisher sent, and PubMed's ahead-of-print or electronic publication date. If PubMed has no received or accepted date for the article and Crossref does, all the dates are taken from Crossref instead. For an article that is not in PubMed, Crossref's dates are used. Rest the pointer on the figure to see the source.
+
+<strong>Online or Print:</strong> The last date is labelled "Online" when it is the date the article first appeared online. It is labelled "Print" when only the journal issue date was available. An issue date can be later than the day the article went online, so a figure ending in "Print" may overstate the time.
+
+<strong>N/A:</strong> Many publishers do not release received or accepted dates, and the parts that need a missing date show N/A. A date is used only when it has a full day, month and year. If the dates are out of order, the affected parts show N/A and are never guessed.`,
+      ref: 'https://www.crossref.org/'
     },
     {
       label: 'Journal h-index, 2yr mean cites and First year',
