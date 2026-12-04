@@ -1084,6 +1084,9 @@ function showDOIModal(result, linksHtml) {
     doiLine += ` | <a href="#" onclick="event.preventDefault(); CitationBuilder.showCiteModal(window['${citeRefKey}'])" style="color: #005a8c;">Cite this paper</a>`;
     html += `<div style="font-family: monospace; font-size: 17px; font-weight: bold; color: #666; margin-bottom: 8px;">${doiLine}</div>`;
     html += `<div class="conn-trigger-slot" style="margin: 0 0 10px;"></div>`;
+    // Topic — always show; one line, cut off with "…" when too long (hover shows it in full)
+    const topicText = [result._openAlexTopic, result._openAlexSubfield].filter(Boolean).join(' · ') || 'N/A';
+    html += `<div title="${escapeHtml(topicText)}" style="color: #333; margin-bottom: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Topic: ${escapeHtml(topicText)}</div>`;
   }
 
   // Retraction / correction banner — shown above title when update-to entries exist
@@ -1678,6 +1681,29 @@ function showDOIModal(result, linksHtml) {
       if (result._doajLicence) doajPart += ` &nbsp;|&nbsp; Licence: ${result._doajLicence}`;
     }
 
+    // DOI access — this article's open-access type and licence. Unpaywall first, OpenAlex when
+    // Unpaywall has no record. Always shown; N/A when neither source has the article.
+    {
+      const fromUpw = !!result._upwOaStatus;
+      const oaType = result._upwOaStatus || result._openAlexOaStatus || null;
+      const rawLic = fromUpw ? result._upwLicense : (result._openAlexLicense || null);
+      const lic = rawLic ? (/^cc/i.test(rawLic) ? rawLic.toUpperCase().replace(/^CC-/, 'CC ') : rawLic) : null;
+      const what = {
+        gold:    'Gold: published in a fully open-access journal.',
+        diamond: 'Diamond: published in a fully open-access journal that charges authors no fee.',
+        hybrid:  'Hybrid: a subscription journal, with this article made open under a licence.',
+        bronze:  'Bronze: free to read on the publisher site, but with no open licence.',
+        green:   'Green: the publisher copy is paywalled; a free copy is in a repository.',
+        closed:  'Closed: no free copy was found.',
+      }[oaType] || '';
+      let access = 'N/A';
+      let accessTitle = 'Neither Unpaywall nor OpenAlex has an open-access record for this article.';
+      if (oaType) {
+        access = oaType === 'closed' ? 'closed' : `${oaType} · ${lic || 'licence N/A'}`;
+        accessTitle = `${what} The licence is the one on the best free copy${lic ? '' : '; none is listed'}. From ${fromUpw ? 'Unpaywall' : 'OpenAlex'}. About this article, not the journal.`.trim();
+      }
+      doajPart += ` &nbsp;|&nbsp; <span title="${escapeHtml(accessTitle)}">DOI access: ${escapeHtml(access)}</span>`;
+    }
     html += `<div style="color: #555; font-size: 17px; font-weight: bold; margin-bottom: 6px;">${sjrPart} &nbsp;|&nbsp; ${doajPart}</div>`;
   }
 
@@ -2791,6 +2817,12 @@ async function checkOpenAlex(doi, result) {
       const cnp = data.citation_normalized_percentile;
       result._openAlexTop1 = cnp ? cnp.is_in_top_1_percent === true : null;
       result._openAlexTop10 = cnp ? cnp.is_in_top_10_percent === true : null;
+      // Article subject: OpenAlex primary topic and its subfield; null when OpenAlex assigns none
+      result._openAlexTopic    = data.primary_topic?.display_name || null;
+      result._openAlexSubfield = data.primary_topic?.subfield?.display_name || null;
+      // Open-access type and licence: the fallback when Unpaywall has no record of the article
+      result._openAlexOaStatus = data.open_access?.oa_status || null;
+      result._openAlexLicense  = data.best_oa_location?.license || data.primary_location?.license || null;
 
       // Store OpenAlex work ID for linking (e.g. "https://openalex.org/W4412479499" → "W4412479499")
       if (data.id) {
@@ -2966,6 +2998,12 @@ async function checkUnpaywall(doi, result) {
     const response = await fetch(apiUrl);
     if (!response.ok) return { web: null, data: null };
     const data = await response.json();
+
+    // Open-access type and licence of this article, for the DOI access item on the SJR line
+    if (result) {
+      result._upwOaStatus = data.oa_status || null;
+      result._upwLicense  = data.best_oa_location?.license || null;
+    }
 
     // Best free copy for the full-text section (fullText.js) - kept even when PMC
     // already supplied the Free PDF link
