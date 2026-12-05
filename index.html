@@ -146,6 +146,28 @@
       font-weight: 300;
     }
 
+    header p.lead {
+      margin-top: 8px;
+      font-size: 15px;
+      color: var(--text);
+      font-weight: 400;
+    }
+
+    /* Clickable examples shown before the first lookup */
+    .example-chip {
+      flex: 1 1 220px;
+      max-width: 330px;
+      text-align: left;
+      background: var(--surface);
+      border: 1.5px solid var(--border);
+      padding: 10px 14px;
+      cursor: pointer;
+      font-family: var(--sans);
+    }
+    .example-chip:hover, .example-chip:focus-visible { border-color: var(--accent); }
+    .example-chip strong { display: block; font-family: var(--mono); font-size: 13px; color: var(--accent); }
+    .example-chip span { display: block; margin-top: 3px; font-size: 12.5px; color: var(--muted); }
+
     .lookup-box {
       max-width: 1400px;
       margin: 0 auto 4px;
@@ -349,7 +371,8 @@
 
   <header>
     <h1>DOI-Ref-Lookup — DOI, PubMed, ISSN &amp; Citation Metadata Lookup</h1>
-    <p>Enter DOIs or PMIDs (up to 15, separated by commas or new lines), or a single ISSN, ISBN or ORCID, to retrieve article metadata, metrics, <span style="color:var(--accent2);font-weight:500;">retraction status</span>, and more. Any other text searches CrossRef. Prefix with <span style="font-family:var(--mono);font-size:12px;">worldcat</span> or <span style="font-family:var(--mono);font-size:12px;">book</span> to search WorldCat instead. Each result also offers an optional connections view showing a paper's references and the works that cite it.</p>
+    <p class="lead"><strong>Free, no account, no tracking.</strong> One lookup checks a paper against more than a dozen sources: <span style="color:var(--accent2);font-weight:500;">retraction status</span>, citations, journal quality, open access and publishing cost.</p>
+    <p>Enter DOIs or PMIDs (up to 15), or a single ISSN, ORCID or ISBN. Any other text searches CrossRef. <a href="help.html" style="color:var(--accent);">Full guide</a></p>
     <p style="margin-top:5px; font-size:11.5px;">2025: CrossRef registered 13.2M, where 8.75M are academic (articles, preprints, reports) &middot; DataCite 1M academic &middot; together ~95% of 2025 academic DOIs globally.</p>
   </header>
 
@@ -370,7 +393,10 @@
     <button id="clearBtn" onclick="clearList()">Clear list</button>
     <button id="retractionSearchBtn" onclick="window.open('https://retractiondatabase.org/RetractionSearch.aspx?', '_blank')">Advanced Retraction Search</button>
     <div id="status" style="margin-left:auto;"></div>
-    <a href="https://chromewebstore.google.com/detail/easy-cite-retractions-cit/eeefkdjjcilinphodokjljocffkkgkfa?utm_source=ext_app_menu" target="_blank" title="Easy Cite Chrome extension — adds a &quot;Ref&quot; button to DOIs on any page: retraction check, citations, and a link here" style="font-family:var(--mono); font-size:13px; font-weight:600; color:var(--accent); text-decoration:none; padding:8px 0; white-space:nowrap;">&mdash; Easy Cite Extension &mdash;</a>
+    <div style="display:flex; flex-direction:column; align-items:flex-end;">
+      <a href="https://chromewebstore.google.com/detail/easy-cite-retractions-cit/eeefkdjjcilinphodokjljocffkkgkfa?utm_source=ext_app_menu" target="_blank" title="Easy Cite Chrome extension — adds a &quot;Ref&quot; button to DOIs on any page: retraction check, citations, and a link here" style="font-family:var(--mono); font-size:13px; font-weight:600; color:var(--accent); text-decoration:none; padding:2px 0; white-space:nowrap;">&mdash; Easy Cite Extension &mdash;</a>
+      <a href="https://chromewebstore.google.com/detail/pubmed-citation-bar/ghbpnjpggopkfhbngpcieoimiopbmmom?utm_source=ext_app_menu" target="_blank" title="PubMed Citation Bar Chrome extension — adds citation counts, Altmetric and journal scores to PubMed results, ranks up to 1,000 results by a score you define, and shows only the top ones" style="font-family:var(--mono); font-size:13px; font-weight:600; color:var(--accent); text-decoration:none; padding:2px 0; white-space:nowrap;">&mdash; PubMed Citation Bar Extension &mdash;</a>
+    </div>
   </div>
   <div id="results"></div>
 
@@ -435,16 +461,23 @@
     function showExamplePlaceholder() {
       const el = document.createElement('div');
       el.id = 'example-placeholder';
-      el.style.cssText = 'max-width:1400px; margin:60px auto 0; position:relative; display:flex; justify-content:center;';
+      el.style.cssText = 'max-width:1400px; margin:28px auto 0;';
       el.innerHTML = `
-        <div style="position:relative; display:inline-block;">
-          <div style="position:absolute; top:16px; left:50%; transform:translateX(-50%); z-index:10; background:var(--accent); color:#fff; font-family:var(--mono); font-size:13px; font-weight:600; padding:6px 20px; letter-spacing:0.5px; border-radius:2px; box-shadow:0 2px 8px rgba(0,0,0,0.15);">
-            EXAMPLE — type &quot;example&quot; above (or enter any DOI) for a live lookup
-          </div>
-          <img src="./preview.png" alt="Example DOI lookup result" style="max-width:950px; width:100%; border:1.5px solid var(--border); opacity:0.5; pointer-events:none; user-select:none; display:block;">
+        <div style="font-family:var(--mono); font-size:12px; font-weight:600; letter-spacing:1px; color:var(--muted); margin-bottom:10px;">TRY AN EXAMPLE</div>
+        <div style="display:flex; flex-wrap:wrap; gap:10px;">
+          <button class="example-chip" onclick="runExample(EXAMPLE_DOI)"><strong>An article</strong><span>A DOI: citations, journal quality, access and cost</span></button>
+          <button class="example-chip" onclick="runExample(EXAMPLE_RETRACTED_DOI)"><strong>A retracted paper</strong><span>How a retraction is flagged, and by which sources</span></button>
+          <button class="example-chip" onclick="runExample('0140-6736')"><strong>A journal</strong><span>An ISSN: ranking, fees, indexing and yearly output</span></button>
+          <button class="example-chip" onclick="runExample('CRISPR base editing')"><strong>A text search</strong><span>No identifier: search CrossRef and pick a result</span></button>
         </div>
       `;
       results.appendChild(el);
+    }
+
+    // Fill the input with an example and run it
+    function runExample(value) {
+      input.value = value;
+      runLookup();
     }
 
     function removeExamplePlaceholder() {
