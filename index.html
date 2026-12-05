@@ -384,7 +384,7 @@
     (function () {
       var _nocache = new URLSearchParams(window.location.search).has('nocache');
       var _bust = _nocache ? '?' + Date.now() : '';
-      ['helpContent.js', 'doiLookup.js', 'pubmedLookup-nonmodule.js', 'citationBuilder.js', 'lookup.js', 'journalCard.js', 'retractionCheck.js', 'connectionsGraph.js', 'fullText.js'].forEach(function (src) {
+      ['helpContent.js', 'doiLookup.js', 'pubmedLookup-nonmodule.js', 'citationBuilder.js', 'lookup.js', 'journalCard.js', 'orcidCard.js', 'retractionCheck.js', 'connectionsGraph.js', 'fullText.js'].forEach(function (src) {
         var s = document.createElement('script');
         s.src = src + _bust;
         s.async = false;
@@ -560,11 +560,18 @@
         setStatus('Showing an example lookup…');
       }
 
-      // Check for ORCID (single input only)
+      // Check for ORCID (single input only) — builds an author card (orcidCard.js)
       const orcid = extractOrcid(raw);
       if (orcid) {
-        setStatus('Opened ORCID profile in a new tab.');
-        window.open(`https://orcid.org/${orcid}`, '_blank');
+        btn.disabled = true;
+        setStatus(`<span class="spinner"></span>Looking up author ${orcid}…`);
+        try {
+          await handleORCIDLookup(orcid);
+          setStatus('');
+        } catch (err) {
+          setStatus(`Author lookup failed: ${escapeHtml(err.message)}`, true);
+        }
+        btn.disabled = false;
         return;
       }
 
@@ -991,7 +998,8 @@
 
       // Quality label (mirrors summary card logic)
       const sjr = r._sjrScore ? parseFloat(r._sjrScore) : null;
-      const hasRetraction = r.pubmedIsRetractedPublication || false;
+      // The card has already applied the one retraction rule (lookup.js _retractionSources)
+      const hasRetraction = r._isRetracted === true;
       let quality = sjr === null ? 'Unknown'
                   : sjr >= 3    ? 'High'
                   : sjr >= 0.8  ? 'Good'

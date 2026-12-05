@@ -31,17 +31,17 @@ const DOIHelp = {
       ref: null
     },
     {
-      label: 'ORCID, ISSN → authoritative source · PMID → full lookup',
-      description: `Two identifier types are recognised on input and handed straight to the authority that owns them, in a new tab. No result card is built for these — the destination site is already the definitive record:
+      label: 'ORCID → author card · ISSN → journal card · PMID → full lookup',
+      description: `Three identifier types besides a DOI are recognised on input, and each gets a result card of its own:
 
-<strong>ORCID</strong> (e.g. <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">0000-0002-1825-0097</code>, or the full orcid.org URL) → the researcher's ORCID profile.
-<strong>ISSN</strong> (e.g. <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">0140-6736</code>) → the ISSN Portal record for that journal.
+<strong>ORCID</strong> (e.g. <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">0000-0002-1825-0097</code>, or the full orcid.org URL) → an author card: name and current affiliation from the researcher's own ORCID record, the institution's ROR, h-index, i10-index, 2yr cites, works and total cites from OpenAlex, the number of retracted papers, and links to the ORCID record, PubMed and OpenAlex.
+<strong>ISSN</strong> (e.g. <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">0140-6736</code>) → a journal card: every journal-level row of the article card (publisher and country, SJR and categories, DOAJ and publish fee, the OpenAlex journal figures and by-year chart, PubMed and MEDLINE share, and all of the journal's ISSNs tagged print or electronic), plus the journal homepage and the official ISSN Portal link.
 
-<strong>PMID</strong> (plain digits, e.g. <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">40670798</code>) is different: it is converted to the article's DOI through PubMed and gets a full result card, alone or in a batch. If PubMed holds no DOI for it, the status line says so and links to the PubMed record.
+<strong>PMID</strong> (plain digits, e.g. <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">40670798</code>) is converted to the article's DOI through PubMed and gets a full result card, alone or in a batch. If PubMed holds no DOI for it, the status line says so and links to the PubMed record.
 
 Prefixes such as <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">ORCID:</code>, <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">ISSN:</code> and <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">PMID:</code> are stripped automatically.
 
-Note the difference between typing an ISSN and looking up a DOI: enter a DOI and the tool resolves that journal's ISSNs for you, tags them print or electronic, and uses them to fetch SJR and DOAJ data (see "ISSN links" under Journal-Level Data).`,
+Journal and author cards sit outside the DOI group: they are not in the CSV export or the shareable URL, Clear list leaves them in place, and each closes with its own ×. If a source does not answer, its rows read N/A and the rest of the card still appears. An ISSN or ORCID that no source recognises gets a short message with a link to the ISSN Portal or orcid.org.`,
       ref: null
     },
     {
@@ -92,7 +92,7 @@ The <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">&nocache</c
     },
     {
       label: 'Retraction alerts (batch)',
-      description: 'When any DOI currently on the page is retracted or carries an Expression of Concern, a warning line appears near the top of the page listing that DOI and its status — <span style="color:#cc0000;font-weight:bold;">red</span> for retracted, <span style="color:#e07000;font-weight:bold;">orange</span> for Expression of Concern. This is deliberately placed above the result cards so that in a batch of fifteen you see the problem immediately, without scrolling through every card. The list updates as you add or remove DOIs.',
+      description: 'When any DOI currently on the page is retracted (flagged by CrossRef, PubMed or OpenAlex) or carries an Expression of Concern, a warning line appears near the top of the page listing that DOI and its status — <span style="color:#cc0000;font-weight:bold;">red</span> for retracted, <span style="color:#e07000;font-weight:bold;">orange</span> for Expression of Concern. This is deliberately placed above the result cards so that in a batch of fifteen you see the problem immediately, without scrolling through every card. The list updates as you add or remove DOIs.',
       ref: null
     },
     {
@@ -121,13 +121,17 @@ The <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">&nocache</c
     },
     {
       label: 'Retractions / Updates',
-      description: `Shows retraction and correction status from two independent sources:
+      description: `Shows retraction and correction status from three independent sources:
 
 <strong>CrossRef:</strong> Uses the <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">update-to</code> and <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">updated-by</code> fields. Detects: retraction, correction, expression of concern, reinstatement, and withdrawal. Sources include publishers and Retraction Watch.
 
 <strong>PubMed:</strong> Uses eSummary references (Erratum in, Retraction in, Retraction of) and publication types (Retracted Publication, Published Erratum, Retraction Notice; called Retraction of Publication before 2026).
 
-Retractions and Expressions of Concern override the quality badge. When a date is available from CrossRef, it is shown alongside the status (e.g. "Retracted (Oct 29, 2018)"). "None" means the source was checked and nothing was found; "N/A" means the source was not available (e.g. article not in PubMed).`,
+<strong>OpenAlex:</strong> Uses its single retracted yes/no flag for the article.
+
+<strong>The rule:</strong> an article counts as retracted when any one of the three sources says so. That one answer drives the red RETRACTED title prefix, the quality badge, the alert under the input box, the Text version, the CSV and the Chrome extension summary. A retraction notice is not a retracted paper: a record that is itself a notice is labelled Retraction Notice and is not counted.
+
+Retractions and Expressions of Concern override the quality badge. When a date is available from CrossRef, it is shown alongside the status (e.g. "Retracted (Oct 29, 2018)"). "None" means the source was checked and nothing was found; "N/A" means the source was not available (e.g. article not in PubMed, or OpenAlex did not answer).`,
       ref: 'https://www.crossref.org/blog/linking-corrections-and-retractions/'
     },
     {
@@ -140,6 +144,8 @@ Retractions and Expressions of Concern override the quality badge. When a date i
 <strong>Quality Unknown</strong> — no SJR data available
 
 This is overridden by <span style="color:#cc0000;font-weight:bold;">Retracted</span> or <span style="color:#e07000;font-weight:bold;">Expression of Concern</span> when applicable.
+
+The Retracted badge names the sources that flagged it, for example Retracted (Crossref, PubMed) or Retracted (OpenAlex only), so a single-source flag is easy to spot. The Retractions / Updates line shows what each source said.
 
 Note: SJR measures journal-level visibility, not individual article quality. It is one signal among many.`,
       ref: 'https://www.scimagojr.com/aboutus.php'
@@ -553,6 +559,7 @@ DOAJ (open access journal directory)
 CORE (open access aggregator)
 OpenAIRE (European research metrics)
 ISSN Portal (journal identity)
+ORCID (author name and current affiliation, for the author card)
 Retraction Watch (retraction notices, reached via CrossRef)
 WorldCat (books, by ISBN or title search)
 SJR (journal ranking, from a bundled CSV snapshot rather than a live API — it is refreshed when a new SCImago release is published)

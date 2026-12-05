@@ -232,6 +232,25 @@ async function _lookupIcite12(pmid) {
 // SCImago quartile in plain words. A quartile is the journal's standing among the
 // journals of ONE subject category by SJR: Q1 is the best quarter of that category.
 // The page shows these words everywhere instead of Q1-Q4.
+// THE retraction rule - the one place that decides whether a paper is retracted.
+// Retracted if ANY source says so. Returns the names of the sources that flag it;
+// an empty list means not retracted. crossrefRetraction is true when Crossref lists a
+// retraction OF this DOI; crossrefIsNotice is true when this DOI is itself the
+// retraction notice for another paper.
+// A retraction notice is not a retracted paper. Crossref and PubMed already keep the
+// two apart; OpenAlex's single flag may not, so it is ignored when any source says
+// this record is a notice.
+function _retractionSources(result, crossrefRetraction, crossrefIsNotice) {
+  const by = [];
+  if (crossrefRetraction) by.push('Crossref');
+  if (result.pubmedIsRetractedPublication || result.pubmedHasRetraction) by.push('PubMed');
+  const pt = result.pubmedPublicationTypes || [];
+  const isNotice = crossrefIsNotice || pt.includes('Retraction of Publication') || pt.includes('Retraction Notice')
+    || result._openAlexType === 'retraction';
+  if (result._oaIsRetracted === true && !isNotice) by.push('OpenAlex');
+  return by;
+}
+
 function _sjrBand(q) {
   return { Q1: 'top 25%', Q2: '25–50%', Q3: '50–75%', Q4: 'bottom 25%' }[q] || '';
 }
@@ -704,10 +723,10 @@ function _buildTextOverview(result, ctx) {
   const ue = ctx.updateEntries || [];
   const has = t => ue.some(e => e.type === t);
   const retractedCr = has('retraction');
-  const retractedPm = !!(result.pubmedIsRetractedPublication || result.pubmedHasRetraction);
-  if (retractedCr || retractedPm) {
+  const retractedBy = result._retractedBy || [];   // set by showDOIModal before this runs
+  if (retractedBy.length) {
     const d = fmtDate(ue.find(e => e.type === 'retraction')?.date);
-    const by = [retractedCr && 'Crossref', retractedPm && 'PubMed'].filter(Boolean).join(', ');
+    const by = retractedBy.join(', ');
     p1.push(`<span class="dl-warn">This paper has been retracted${d ? ` (${d})` : ''}.</span> Its findings should not be relied on.${src(by)}`);
   } else {
     if (has('expression-of-concern')) {
@@ -1202,12 +1221,15 @@ function showDOIModal(result, linksHtml) {
   })();
   const _updateEntries = _allUpdateEntries.filter(e => !e.isNotice);
   const _noticeEntries = _allUpdateEntries.filter(e => e.isNotice);
+  // Retracted? One rule for the whole card and for index.html (alerts, CSV, extension summary).
+  const _retractedBy = _retractionSources(result, _updateEntries.some(e => e.type === 'retraction'), _noticeEntries.some(e => e.type === 'retraction'));
+  result._retractedBy = _retractedBy;
+  result._isRetracted = _retractedBy.length > 0;
 
   // Title — strip any existing "RETRACTED: " prefix from the title itself to avoid doubling
   if (summaryTitle) {
     const cleanTitle = escapeHtml(summaryTitle.replace(/^RETRACTED:\s*/i, ''));
-    const hasRetraction = _updateEntries.some(e => e.type === 'retraction');
-    const titlePrefix = hasRetraction ? '<span style="color:#cc0000;">RETRACTED: </span>' : '';
+    const titlePrefix = result._isRetracted ? '<span style="color:#cc0000;">RETRACTED: </span>' : '';
     html += `<div style="font-size: 17px; font-weight: bold; color: #1a1a18; margin-bottom: 10px; line-height: 1.4;">${titlePrefix}${cleanTitle}</div>`;
   }
 
@@ -1310,17 +1332,21 @@ function showDOIModal(result, linksHtml) {
       p === 'Retracted Publication' ? `<span style="color:#cc0000;">Retraction</span>` : p
     );
     const pmStatus = formatPmParts.length > 0 ? formatPmParts.join(' | ') : (result.pubmedFound ? 'None' : 'N/A');
-    html += `<div style="font-size: 17px; font-weight: bold; color: #333; margin-bottom: 6px;">Retractions/Updates:${crossrefLabel} &nbsp;|&nbsp; PubMed: ${pmStatus}</div>`;
+    // OpenAlex has one yes/no flag. N/A = OpenAlex has no record or did not answer.
+    // Flagged by OpenAlex but not counted by the rule = this record is a retraction notice.
+    const oaStatus = _retractedBy.includes('OpenAlex') ? `<span style="color:#cc0000;">Retracted</span>`
+                   : result._oaIsRetracted === true ? 'Retraction Notice'
+                   : result._oaIsRetracted === false ? 'None' : 'N/A';
+    html += `<div style="font-size: 17px; font-weight: bold; color: #333; margin-bottom: 6px;">Retractions/Updates:${crossrefLabel} &nbsp;|&nbsp; PubMed: ${pmStatus} &nbsp;|&nbsp; OpenAlex: ${oaStatus}</div>`;
   }
 
   // Quality on its own highlighted line
   {
-    const _hasRetraction = _updateEntries.some(e => e.type === 'retraction') || result.pubmedIsRetractedPublication;
+    const _hasRetraction = result._isRetracted;
     const _hasEOC        = _updateEntries.some(e => e.type === 'expression-of-concern');
-    result._isRetracted = _hasRetraction;
     result._hasEOC = _hasEOC;
     if (_hasRetraction) {
-      html += `<div style="display: inline-block; margin-bottom: 10px; padding: 3px 12px; background: #fff0f0; border: 1px solid #cc0000; font-size: 17px; font-weight: bold; color: #cc0000;">Quality: Retracted</div>`;
+      html += `<div style="display: inline-block; margin-bottom: 10px; padding: 3px 12px; background: #fff0f0; border: 1px solid #cc0000; font-size: 17px; font-weight: bold; color: #cc0000;">Quality: Retracted (${_retractedBy.length === 1 ? `${_retractedBy[0]} only` : _retractedBy.join(', ')})</div>`;
     } else if (_hasEOC) {
       html += `<div style="display: inline-block; margin-bottom: 10px; padding: 3px 12px; background: #fff8e1; border: 1px solid #e07000; font-size: 17px; font-weight: bold; color: #e07000;">Quality: Expression of Concern</div>`;
     } else {
@@ -2899,6 +2925,7 @@ async function checkOpenAlex(doi, result) {
       result._openAlexCitations = data.cited_by_count ?? null;
       // This article itself retracted in OpenAlex - its authors' retraction counts include it
       result._oaIsRetracted = data.is_retracted === true;
+      result._openAlexType = data.type || null;   // "retraction" = this record is a retraction notice
       result._openAlexFwci = data.fwci ?? null;
       // FWCI is not reported for papers under 1 year old (OpenAlex publication_date)
       const oaPubMs = data.publication_date ? Date.parse(data.publication_date) : NaN;
