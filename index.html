@@ -14,6 +14,7 @@
   <meta name="author" content="DOI-Ref-Lookup">
   <meta name="robots" content="index, follow">
   <meta name="theme-color" content="#005a8c">
+  <link rel="icon" type="image/png" href="favicon.png">
 
   <!-- Open Graph (Facebook, LinkedIn, Slack, iMessage previews) -->
   <meta property="og:type" content="website">
@@ -93,7 +94,7 @@
       --accent:    #005a8c;
       --accent2:   #c8440a;
       --text:      #1a1a18;
-      --muted:     #888880;
+      --muted:     #6b6b63;
       --mono:      'IBM Plex Mono', monospace;
       --sans:      'IBM Plex Sans', sans-serif;
     }
@@ -338,6 +339,7 @@
     @media (max-width: 600px) {
       .lookup-box { flex-direction: column; }
       .lookup-box button { width: 100%; }
+      .button-row { flex-wrap: wrap; }
       header h1 { font-size: 22px; }
     }
 
@@ -347,18 +349,22 @@
 
   <header>
     <h1>DOI-Ref-Lookup — DOI, PubMed, ISSN &amp; Citation Metadata Lookup</h1>
-    <p>Enter a DOI (up to 15, separated by commas), a single ISSN, ISBN, ORCID, or PMID to retrieve article metadata, metrics, <span style="color:var(--accent2);font-weight:500;">retraction status</span>, and more. Any other text searches CrossRef. Prefix with <span style="font-family:var(--mono);font-size:12px;">worldcat</span> or <span style="font-family:var(--mono);font-size:12px;">book</span> to search WorldCat instead. Each result also offers an optional connections view showing a paper's references and the works that cite it.</p>
+    <p>Enter DOIs or PMIDs (up to 15, separated by commas or new lines), or a single ISSN, ISBN or ORCID, to retrieve article metadata, metrics, <span style="color:var(--accent2);font-weight:500;">retraction status</span>, and more. Any other text searches CrossRef. Prefix with <span style="font-family:var(--mono);font-size:12px;">worldcat</span> or <span style="font-family:var(--mono);font-size:12px;">book</span> to search WorldCat instead. Each result also offers an optional connections view showing a paper's references and the works that cite it.</p>
     <p style="margin-top:5px; font-size:11.5px;">2025: CrossRef registered 13.2M, where 8.75M are academic (articles, preprints, reports) &middot; DataCite 1M academic &middot; together ~95% of 2025 academic DOIs globally.</p>
   </header>
 
+  <noscript>
+    <p style="max-width:1400px; margin:0 auto 10px; padding:10px 16px; border:1.5px solid var(--accent2); background:var(--surface); font-size:14px;">This tool needs JavaScript to run lookups. Please turn JavaScript on and reload, or read the <a href="help.html">help page</a> to see what it does.</p>
+  </noscript>
+
   <div class="lookup-box">
-    <textarea id="doiInput"
+    <textarea id="doiInput" aria-label="DOI, PMID, ISSN, ISBN, ORCID or search text"
       placeholder="Type &quot;example&quot; to see a demo — or enter a DOI, ISSN, ISBN, ORCID, PMID, or search text"
       autocomplete="off" spellcheck="false"></textarea>
     <button id="lookupBtn" onclick="runLookup()">Look Up</button>
   </div>
   <div id="retractionAlerts"></div>
-  <div style="max-width:1400px; margin: 0 auto 8px; display:flex; align-items:center; gap:10px;">
+  <div class="button-row" style="max-width:1400px; margin: 0 auto 8px; display:flex; align-items:center; gap:10px;">
     <button id="helpBtn" onclick="DOIHelp.showHelpModal()" title="Help">?</button>
     <button id="exportBtn" onclick="exportCSV()">Export CSV</button>
     <button id="clearBtn" onclick="clearList()">Clear list</button>
@@ -378,7 +384,7 @@
     (function () {
       var _nocache = new URLSearchParams(window.location.search).has('nocache');
       var _bust = _nocache ? '?' + Date.now() : '';
-      ['helpContent.js', 'doiLookup.js', 'pubmedLookup-nonmodule.js', 'citationBuilder.js', 'lookup.js', 'retractionCheck.js', 'connectionsGraph.js', 'fullText.js'].forEach(function (src) {
+      ['helpContent.js', 'doiLookup.js', 'pubmedLookup-nonmodule.js', 'citationBuilder.js', 'lookup.js', 'journalCard.js', 'retractionCheck.js', 'connectionsGraph.js', 'fullText.js'].forEach(function (src) {
         var s = document.createElement('script');
         s.src = src + _bust;
         s.async = false;
@@ -514,6 +520,20 @@
       return null;
     }
 
+    // Convert PMIDs to DOIs with one PubMed eSummary call. Returns { pmid: doi }
+    // for those that have a DOI; PMIDs without one are simply absent.
+    async function pmidsToDois(pmids) {
+      const resp = await fetch(`https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=pubmed&retmode=json&id=${pmids.join(',')}`);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const result = (await resp.json()).result || {};
+      const map = {};
+      for (const pmid of pmids) {
+        const doi = (result[pmid]?.articleids || []).find(a => a.idtype === 'doi')?.value;
+        if (doi) map[pmid] = doi;
+      }
+      return map;
+    }
+
     // The DOI used when a visitor types "example" / "sample" to see a demo lookup.
     const EXAMPLE_DOI = '10.1038/s41586-025-09227-0';
     const EXAMPLE_RETRACTED_DOI = '10.1016/S0140-6736(97)11096-0';
@@ -548,19 +568,18 @@
         return;
       }
 
-      // Check for ISSN (single input only)
+      // Check for ISSN (single input only) — builds a journal card (journalCard.js)
       const issn = extractIssn(raw);
       if (issn) {
-        setStatus('Opened ISSN portal in a new tab.');
-        window.open(`https://portal.issn.org/resource/ISSN/${issn}`, '_blank');
-        return;
-      }
-
-      // Check for PMID (single input only — pure digits)
-      const pmid = extractPmid(raw);
-      if (pmid) {
-        setStatus('Opened PubMed in a new tab.');
-        window.open(`https://pubmed.ncbi.nlm.nih.gov/${pmid}/`, '_blank');
+        btn.disabled = true;
+        setStatus(`<span class="spinner"></span>Looking up journal ${issn}…`);
+        try {
+          await handleISSNLookup(issn);
+          setStatus('');
+        } catch (err) {
+          setStatus(`Journal lookup failed: ${escapeHtml(err.message)}`, true);
+        }
+        btn.disabled = false;
         return;
       }
 
@@ -572,42 +591,75 @@
         return;
       }
 
-      // Parse comma-separated DOIs, strip whitespace, dedupe, cap at 10
+      // Split on commas or new lines, strip whitespace, dedupe
       const entries = [...new Set(
-        raw.split(',')
+        raw.split(/[,\n]+/)
            .map(d => d.trim())
            .filter(Boolean)
-      )].slice(0, 15);
+      )];
 
       if (entries.length === 0) {
         setStatus('Please enter a DOI, ISSN, ISBN, ORCID, PMID, or search text.', true);
         return;
       }
 
-      // Validate every entry is a DOI
-      const dois = [];
-      for (const entry of entries) {
-        const clean = extractCleanDoi(entry);
-        if (!clean) {
-          // Not a recognized identifier — check for book/worldcat prefix → WorldCat, otherwise → CrossRef search
-          const bookMatch = raw.match(/^(?:book|worldcat)[;:/]?\s+(.+)$/i);
-          if (bookMatch) {
-            setStatus('Opened WorldCat search in a new tab.');
-            setTimeout(() => window.open(`https://search.worldcat.org/search?q=${encodeURIComponent(bookMatch[1].trim())}`, '_blank'), 1000);
-            return;
-          }
-          // CrossRef text search — show results inline
-          btn.disabled = true;
-          setStatus(`<span class="spinner"></span>Searching CrossRef for: ${escapeHtml(raw)}`);
-          try {
-            await searchCrossRef(raw);
-          } catch (err) {
-            setStatus(`CrossRef search failed: ${err.message}`, true);
-          }
-          btn.disabled = false;
+      // Sort each entry: DOI, PMID, or neither
+      const parsed = entries.map(entry => {
+        const pmid = extractPmid(entry);
+        return { entry, doi: extractCleanDoi(entry), pmid: pmid && pmid.replace(/^0+(?=\d)/, '') };
+      });
+      const recognised = parsed.filter(p => p.doi || p.pmid);
+
+      if (recognised.length === 0) {
+        // No DOI or PMID at all — check for book/worldcat prefix → WorldCat, otherwise → CrossRef search
+        const bookMatch = raw.match(/^(?:book|worldcat)[;:/]?\s+(.+)$/i);
+        if (bookMatch) {
+          setStatus('Opened WorldCat search in a new tab.');
+          setTimeout(() => window.open(`https://search.worldcat.org/search?q=${encodeURIComponent(bookMatch[1].trim())}`, '_blank'), 1000);
           return;
         }
-        dois.push(clean);
+        // CrossRef text search — show results inline
+        btn.disabled = true;
+        setStatus(`<span class="spinner"></span>Searching CrossRef for: ${escapeHtml(raw)}`);
+        try {
+          await searchCrossRef(raw);
+        } catch (err) {
+          setStatus(`CrossRef search failed: ${escapeHtml(err.message)}`, true);
+        }
+        btn.disabled = false;
+        return;
+      }
+
+      // Anything left out is reported in the status line once the lookups finish
+      const notes = [];
+      const skipped = parsed.filter(p => !p.doi && !p.pmid).map(p => p.entry);
+      if (skipped.length) notes.push(`Skipped (not a DOI or PMID): ${escapeHtml(skipped.join(', '))}`);
+      if (recognised.length > 15) notes.push(`Limit is 15 per lookup — ${recognised.length - 15} not looked up`);
+      const batch = recognised.slice(0, 15);
+
+      // Convert PMIDs to DOIs (one PubMed call for the whole list)
+      const pmids = batch.filter(p => !p.doi).map(p => p.pmid);
+      let pmidMap = {};
+      if (pmids.length) {
+        btn.disabled = true;
+        setStatus(`<span class="spinner"></span>Converting ${pmids.length === 1 ? 'PMID' : 'PMIDs'} to DOI…`);
+        try {
+          pmidMap = await pmidsToDois(pmids);
+        } catch (err) {
+          notes.push(`PMID conversion failed: ${escapeHtml(err.message)}`);
+        }
+        btn.disabled = false;
+      }
+      const pubmedLink = p => `<a href="https://pubmed.ncbi.nlm.nih.gov/${p}/" target="_blank" rel="noopener">${p}</a>`;
+      const noDoi = pmids.filter(p => !pmidMap[p]);
+      if (noDoi.length) notes.push(`No DOI found for PMID ${noDoi.map(pubmedLink).join(', ')}`);
+
+      const dois = [...new Set(batch.map(p => p.doi || pmidMap[p.pmid]).filter(Boolean))];
+      const notesHtml = notes.join(' &middot; ');
+
+      if (dois.length === 0) {
+        setStatus(notesHtml, true);
+        return;
       }
 
       // Filter out DOIs already on the page
@@ -615,7 +667,7 @@
       const newDois = dois.filter(d => !existingDois.includes(d));
 
       if (newDois.length === 0) {
-        setStatus('All DOIs already in group.');
+        setStatus('All DOIs already in group.' + (notesHtml ? ' &middot; ' + notesHtml : ''), !!notesHtml);
         return;
       }
 
@@ -635,7 +687,7 @@
       let completed = 0;
 
       for (const doi of newDois) {
-        setStatus(`<span class="spinner"></span>Looking up ${completed + 1} of ${total}: ${doi}`);
+        setStatus(`<span class="spinner"></span>Looking up ${completed + 1} of ${total}: ${escapeHtml(doi)}`);
         try {
           await handleDOILookup(doi);
         } catch (err) {
@@ -663,6 +715,7 @@
 
       updateDoiList();
       updateRetractionAlerts();
+      if (notesHtml) setStatus(notesHtml, true);
       btn.disabled = false;
 
       // Show export button if we have results
@@ -892,6 +945,12 @@
           container.remove();
           input.value = doi;
           runLookup();
+        };
+        // Keyboard access: Tab to a result, Enter or Space to choose it
+        row.tabIndex = 0;
+        row.setAttribute('role', 'button');
+        row.onkeydown = e => {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); row.click(); }
         };
 
         row.innerHTML = `<div style="font-weight:500; color:var(--text); margin-bottom:2px;">${escapeHtml(title)}</div>`

@@ -26,17 +26,18 @@ const DOIHelp = {
       ref: null
     },
     {
-      label: 'Batch lookup (up to 15 DOIs)',
-      description: 'Separate multiple DOIs with commas. Duplicates are removed automatically, and the list is capped at 15. Each DOI is looked up sequentially, and errors on one DOI will not stop the rest. New DOIs are added to existing results — the newest appears at the top.',
+      label: 'Batch lookup (up to 15 DOIs or PMIDs)',
+      description: 'Separate multiple DOIs or PMIDs with commas or new lines — the two can be mixed. Duplicates are removed automatically. Entries that are not a DOI or PMID are skipped, and anything beyond 15 is not looked up; the status line tells you what was left out. Each DOI is looked up sequentially, and errors on one DOI will not stop the rest. New DOIs are added to existing results — the newest appears at the top.',
       ref: null
     },
     {
-      label: 'ORCID, ISSN, PMID → authoritative source',
-      description: `Three identifier types are recognised on input and handed straight to the authority that owns them, in a new tab. No result card is built for these — the destination site is already the definitive record:
+      label: 'ORCID, ISSN → authoritative source · PMID → full lookup',
+      description: `Two identifier types are recognised on input and handed straight to the authority that owns them, in a new tab. No result card is built for these — the destination site is already the definitive record:
 
 <strong>ORCID</strong> (e.g. <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">0000-0002-1825-0097</code>, or the full orcid.org URL) → the researcher's ORCID profile.
 <strong>ISSN</strong> (e.g. <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">0140-6736</code>) → the ISSN Portal record for that journal.
-<strong>PMID</strong> (plain digits, e.g. <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">40670798</code>) → the PubMed record.
+
+<strong>PMID</strong> (plain digits, e.g. <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">40670798</code>) is different: it is converted to the article's DOI through PubMed and gets a full result card, alone or in a batch. If PubMed holds no DOI for it, the status line says so and links to the PubMed record.
 
 Prefixes such as <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">ORCID:</code>, <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">ISSN:</code> and <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">PMID:</code> are stripped automatically.
 
