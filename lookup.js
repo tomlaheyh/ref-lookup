@@ -1648,19 +1648,21 @@ function showDOIModal(result, linksHtml) {
     html += `<div style="color: #555; font-size: 17px; font-weight: bold; margin-bottom: 6px;">${openAireLabel} &mdash; Popularity: ${pop} &nbsp;|&nbsp; Influence: ${inf} &nbsp;|&nbsp; Impulse: ${imp}</div>`;
   }
 
-  // Google Scholar | Altmetric | CORE | Dimensions | Connected Papers links line - always show
+  // Google Scholar | Altmetric | CORE | Dimensions | Connected Papers | Lens.org links line - always show
   {
     const scholarUrl = `https://scholar.google.com/scholar?q=${encodeURIComponent(summaryDoi)}`;
     const altUrl     = `https://www.altmetric.com/details/doi/${summaryDoi}`;
     const coreUrl    = `https://core.ac.uk/search/?q=${encodeURIComponent('doi:"' + summaryDoi + '"')}`;
     const dimUrl     = `https://app.dimensions.ai/discover/publication?search_text=${encodeURIComponent(summaryDoi)}`;
     const connUrl    = `https://www.connectedpapers.com/api/redirect/doi/${summaryDoi}`;
+    const lensUrl    = `https://www.lens.org/lens/search/scholar/list?q=ids.doi:%22${encodeURIComponent(summaryDoi)}%22`;
     html += `<div style="color: #555; font-size: 17px; font-weight: bold; margin-bottom: 6px;">`;
     html += `<a href="${scholarUrl}" target="_blank" style="color: #005a8c;">Google Scholar</a>`;
     html += ` &nbsp;|&nbsp; <a href="${altUrl}" target="_blank" style="color: #005a8c;">Altmetric</a>`;
     html += ` &nbsp;|&nbsp; <a href="${coreUrl}" target="_blank" style="color: #005a8c;">CORE</a>`;
     html += ` &nbsp;|&nbsp; <a href="${dimUrl}" target="_blank" style="color: #005a8c;">Dimensions</a>`;
     html += ` &nbsp;|&nbsp; <a href="${connUrl}" target="_blank" style="color: #005a8c;">Connected Papers</a>`;
+    html += ` &nbsp;|&nbsp; <a href="${lensUrl}" target="_blank" style="color: #005a8c;">Lens.org</a>`;
     html += `</div>`;
   }
 
