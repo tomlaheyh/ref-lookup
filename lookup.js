@@ -323,6 +323,85 @@ function _daysToPublish(result) {
   };
 }
 
+// Loose date reader for DOI access delay. Returns { y, m, d } where d is null for a
+// month-only date ("2024 Aug", "2024 Jul-Aug", "2024-08"). Year-only and season dates
+// return null: measuring from 1 January makes an open article look held for months.
+function _parseLooseDate(text) {
+  if (!text) return null;
+  const t = String(text).trim();
+  const n = _parseFullDate(t);
+  if (n !== null) { const dt = new Date(n * 86400000); return { y: dt.getUTCFullYear(), m: dt.getUTCMonth() + 1, d: dt.getUTCDate() }; }
+  const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+  let x;
+  if ((x = t.match(/^(\d{4})[-\/](\d{1,2})$/)) && +x[2] >= 1 && +x[2] <= 12) return { y: +x[1], m: +x[2], d: null };
+  if ((x = t.match(/^(\d{4})\s+([A-Za-z]{3})/)) && MON[x[2].toLowerCase()]) return { y: +x[1], m: MON[x[2].toLowerCase()], d: null };
+  return null;
+}
+
+// DOI access delay for one article: the shortest known delay between publication and a
+// free copy. Returns { days, text, source } or null when nothing is known (shown N/A).
+// Rules come from the PMC release-date analysis of 2025-2026 PubMed records (2026-12-04):
+//   PMC       : PubMed's pmc-release date against the online date, else the issue date
+//               (a month-only date counts as the 1st).
+//               under 31 days, or before publication -> no delay
+//               a whole number of months after the online or the issue date -> "N months",
+//                 called an embargo (83% of embargoed records fit this, 1% of open ones)
+//               anything else -> "N days", without the word embargo
+//   publisher : the earliest start date of an open licence on the published version in
+//               Crossref (Creative Commons, or Elsevier's open-access user licence), same test.
+//               Text-mining and other licences are ignored.
+//   open journal : Unpaywall/OpenAlex type gold or diamond -> no delay.
+// When more than one is known, the shortest wins.
+function _accessDelay(result) {
+  const dayNum = (p) => Math.round(Date.UTC(p.y, p.m - 1, p.d || 1) / 86400000);
+  const daysIn = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate();
+  // Whole months from ref to rel, or null when rel is not a month anniversary of ref
+  const wholeMonths = (ref, rel) => {
+    if (!ref) return null;
+    const months = (rel.y - ref.y) * 12 + (rel.m - ref.m);
+    if (months < 1) return null;
+    if (ref.d === null) return rel.d === 1 ? months : null;
+    const last = daysIn(rel.y, rel.m);
+    return (rel.d === ref.d || (ref.d > last && rel.d === last)) ? months : null;
+  };
+  const online = _parseLooseDate(result.pubmedEpubDate) || _parseLooseDate(result.raPublishedOnline);
+  const issue  = _parseLooseDate(result.pubmedIssueDate) || _parseLooseDate(result.raPublishedPrint) || _parseLooseDate(result.raIssued);
+  const measure = (rel, source, embargoWord) => {
+    const ref = online || issue;
+    if (!rel || rel.d === null || !ref) return null;
+    const gap = dayNum(rel) - dayNum(ref);
+    if (gap < 31) return { days: 0, text: 'none', source };
+    // Both dates can fit (e.g. 24 months from online, 12 from issue): the shorter is the embargo term
+    const fits = [[wholeMonths(online, rel), online], [wholeMonths(issue, rel), issue]].filter(f => f[0] !== null).sort((a, b) => a[0] - b[0]);
+    if (fits.length) {
+      const [mo, from] = fits[0];
+      return { days: dayNum(rel) - dayNum(from), text: `${mo} month${mo === 1 ? '' : 's'} (${source}${embargoWord ? ' embargo' : ''})`, source };
+    }
+    return { days: gap, text: `${gap} days (${source})`, source };
+  };
+
+  const found = [];
+  // PMC
+  const pmc = result.pubmedPMCID ? measure(_parseLooseDate(result.pubmedPmcReleaseDate), 'PMC', true) : null;
+  if (pmc) found.push(pmc);
+  // Publisher: earliest open licence on the published version (Crossref)
+  let licences = [];
+  try { licences = JSON.parse(result.raLicense || '[]'); } catch (e) { licences = []; }
+  if (!Array.isArray(licences)) licences = [];
+  const starts = licences
+    .filter(l => /creativecommons\.org\/|elsevier\.com\/open-access\/userlicense/i.test(l.URL || '') && (!l['content-version'] || l['content-version'] === 'vor' || l['content-version'] === 'unspecified'))
+    .map(l => { const p = l.start && l.start['date-parts'] && l.start['date-parts'][0]; return (p && p.length === 3) ? { y: +p[0], m: +p[1], d: +p[2] } : null; })
+    .filter(Boolean).sort((a, b) => dayNum(a) - dayNum(b));
+  const pub = starts.length ? measure(starts[0], 'publisher', false) : null;
+  if (pub) found.push(pub);
+  // Fully open-access journal
+  const oaType = result._upwOaStatus || result._openAlexOaStatus || null;
+  if (oaType === 'gold' || oaType === 'diamond') found.push({ days: 0, text: 'none', source: 'open-access journal' });
+
+  if (!found.length) return null;
+  return found.sort((a, b) => a.days - b.days)[0];
+}
+
 // Journal by-year bar chart (OpenAlex sources counts_by_year): the last 10 full
 // years, plus the current unfinished year as a paler bar. A year with no entry
 // gets no bar and reads n/a - never zero.
@@ -1611,13 +1690,13 @@ function showDOIModal(result, linksHtml) {
   {
     const pubLabel = summaryPublisher ? escapeHtml(summaryPublisher) : 'N/A';
     const countryLabel = result._issnCountry ? escapeHtml(result._issnCountry) : 'N/A';
-    html += `<div style="color: #555; font-size: 17px; font-weight: bold; margin-bottom: 6px;">Publisher: ${pubLabel} &nbsp;|&nbsp; Country: ${countryLabel}</div>`;
+    html += `<div style="margin-bottom: 2px;"><span style="color: #666; font-weight: bold;">Publisher:</span> <span style="color: #333;">${pubLabel} &nbsp;|&nbsp; Country: ${countryLabel}</span></div>`;
   }
 
   // Journal — always show
   {
     const journalLabel = summaryJournal ? escapeHtml(summaryJournal) : 'N/A';
-    html += `<div style="color: #555; font-size: 17px; font-weight: bold; margin-bottom: 6px;">Journal: <span style="color: #1a1a18;">${journalLabel}</span></div>`;
+    html += `<div style="margin-bottom: 2px;"><span style="color: #666; font-weight: bold;">Journal:</span> <span style="color: #333;">${journalLabel}</span></div>`;
   }
 
   // SJR + DOAJ on one line
@@ -1704,7 +1783,7 @@ function showDOIModal(result, linksHtml) {
       }
       doajPart += ` &nbsp;|&nbsp; <span title="${escapeHtml(accessTitle)}">DOI access: ${escapeHtml(access)}</span>`;
     }
-    html += `<div style="color: #555; font-size: 17px; font-weight: bold; margin-bottom: 6px;">${sjrPart} &nbsp;|&nbsp; ${doajPart}</div>`;
+    html += `<div style="color: #333; margin-bottom: 2px; margin-left: 15px;">${sjrPart} &nbsp;|&nbsp; ${doajPart}</div>`;
   }
 
   // SJR subject categories (journal) — always show. Name first, then the journal's standing
@@ -1730,7 +1809,18 @@ function showDOIModal(result, linksHtml) {
       </div>`;
       }
     }
-    html += `<div style="color: #555; font-size: 17px; font-weight: bold; margin-bottom: 6px;"><span title="${escapeHtml(catTitle)}">Categories:</span> ${catLine}</div>` + catPanel;
+    html += `<div style="color: #333; margin-bottom: 2px; margin-left: 15px;"><span title="${escapeHtml(catTitle)}">Categories:</span> ${catLine}</div>` + catPanel;
+  }
+
+  // DOI access delay (this article, not the journal) — always show; N/A when nothing is known
+  {
+    const ad = _accessDelay(result);
+    const adWhy = !ad ? 'No delay information was found for this article.'
+      : ad.days === 0 ? `A free copy was available at publication or within 31 days (${ad.source}).`
+      : ad.source === 'PMC' ? `From PubMed: the PMC copy was released this long after publication.${/embargo/.test(ad.text) ? ' A whole number of months is the usual sign of an embargo.' : ''}`
+      : `From Crossref: the publisher's open licence starts this long after publication.`;
+    const adTitle = `For this article: the shortest known delay between publication and a free copy. ${adWhy} Not the journal's policy, and it does not say whether the copy is free yet.`;
+    html += `<div style="color: #333; margin-bottom: 2px; margin-left: 15px;"><span title="${escapeHtml(adTitle)}">DOI access delay: ${escapeHtml(ad ? ad.text : 'N/A')}</span></div>`;
   }
 
   // DOI days to publish (this article, not the journal) — always show
@@ -1741,7 +1831,7 @@ function showDOIModal(result, linksHtml) {
     const num = (v) => v === null ? 'N/A' : v;
     const srcs = [dp.received && `received from ${dp.received.src}`, dp.accepted && `accepted from ${dp.accepted.src}`, dp.published && `published from ${dp.published.src}`].filter(Boolean).join(', ');
     const dpTitle = `For this article: days from the journal receiving the manuscript to publication. Review is received to accepted; production is accepted to published. ${srcs ? 'Dates: ' + srcs + '.' : 'No dates with a full day, month and year were available.'}`;
-    html += `<div style="color: #555; font-size: 17px; font-weight: bold; margin-bottom: 6px;">`
+    html += `<div style="color: #333; margin-bottom: 2px; margin-left: 15px;">`
       + `<span title="${escapeHtml(dpTitle)}">DOI days to publish: ${num(dp.total)} (review ${num(dp.review)}, production ${num(dp.production)})</span>`
       + ` &nbsp;|&nbsp; Received ${fmtDay(dp.received)} · Accepted ${fmtDay(dp.accepted)} · ${dp.published ? dp.published.kind : 'Published'} ${fmtDay(dp.published)}</div>`;
   }
@@ -1752,7 +1842,7 @@ function showDOIModal(result, linksHtml) {
     const hLabel    = j.hIndex    !== null && j.hIndex    !== undefined ? Number(j.hIndex).toLocaleString() : 'N/A';
     const meanLabel = j.mean2yr   !== null && j.mean2yr   !== undefined ? Number(j.mean2yr).toFixed(2) : 'N/A';
     const yearLabel = j.firstYear !== null && j.firstYear !== undefined ? String(j.firstYear) : 'N/A';
-    html += `<div style="color: #555; font-size: 17px; font-weight: bold; margin-bottom: 6px;">`
+    html += `<div style="color: #333; margin-bottom: 2px; margin-left: 15px;">`
       + `<span title="The journal's h-index: h of its articles have at least h citations each (OpenAlex). About the journal, not this article.">Journal h-index: ${hLabel}</span>`
       + ` &nbsp;|&nbsp; <span title="Average citations per article for the journal's articles from the previous two years (OpenAlex). About the journal, not this article.">2yr mean cites: ${meanLabel}</span>`
       + ` &nbsp;|&nbsp; <span title="First year the journal published, as recorded by OpenAlex.">First year: ${yearLabel}</span>`
@@ -1771,7 +1861,7 @@ function showDOIModal(result, linksHtml) {
       ? `onclick="_toggleCiteChart('${jChartId}')" onmouseenter="_citeChartHoverStart('${jChartId}')" onmouseleave="_citeChartHoverEnd('${jChartId}')" title="Show the journal's works and citations by year (OpenAlex)" style="cursor:pointer;`
       : `title="No by-year journal data available" style="cursor:default;`;
     const jIcon = `<span ${jAttrs} vertical-align:middle; margin-left:6px; display:inline-block;"><svg width="16" height="14" viewBox="0 0 16 14" style="vertical-align:middle;"><rect x="1" y="8" width="3" height="5" fill="${jColor}" rx="0.5"/><rect x="6" y="4" width="3" height="9" fill="${jColor}" rx="0.5"/><rect x="11" y="1" width="3" height="12" fill="${jColor}" rx="0.5"/></svg></span>`;
-    html += `<div style="color: #555; font-size: 17px; font-weight: bold; margin-bottom: 6px;">`
+    html += `<div style="color: #333; margin-bottom: 2px; margin-left: 15px;">`
       + `<span title="Everything OpenAlex lists for the journal since it began, including letters, editorials and corrections. About the journal, not this article.">Journal works: ${worksLabel}</span>`
       + ` &nbsp;|&nbsp; <span title="All citations ever received by the journal's works (OpenAlex). About the journal, not this article.">Total cites: ${citesLabel}</span>`
       + ` ${jIcon} <span style="color: #999; font-size: 12px; font-weight: normal;">(OpenAlex)</span></div>`;
@@ -1806,7 +1896,7 @@ function showDOIModal(result, linksHtml) {
         mlLabel = `${pct > 0 && pct < 1 ? '&lt;1' : Math.round(pct)}% (${jm.medline.toLocaleString()} of ${jm.total.toLocaleString()}, ${jm.label})`;
       }
     }
-    html += `<div style="color: #555; font-size: 17px; font-weight: bold; margin-bottom: 6px;">`
+    html += `<div style="color: #333; margin-bottom: 2px; margin-left: 15px;">`
       + `<span title="Whether PubMed lists articles from this journal.">PubMed: ${pmLabel}</span>`
       + ` &nbsp;|&nbsp; <span title="Share of the journal's articles added to PubMed in this period (by PubMed create date) that are indexed in MEDLINE. Indexing lags, so the figure reads low for recent months and rises over time. About the journal, not this article.">MEDLINE: ${mlLabel}</span></div>`;
   }
@@ -1831,9 +1921,9 @@ function showDOIModal(result, linksHtml) {
         const typeLabel = issnTypeMap[i] ? ` (${issnTypeMap[i]})` : '';
         return `<a href="https://portal.issn.org/resource/ISSN/${i}" target="_blank" style="color: #005a8c;">${i}</a>${typeLabel}`;
       }).join(', ');
-      html += `<div style="color: #555; font-size: 17px; font-weight: bold;">ISSN: ${issnLinks}</div>`;
+      html += `<div style="color: #333; margin-left: 15px;">ISSN: ${issnLinks}</div>`;
     } else {
-      html += `<div style="color: #555; font-size: 17px; font-weight: bold;">ISSN: N/A</div>`;
+      html += `<div style="color: #333; margin-left: 15px;">ISSN: N/A</div>`;
     }
   }
 

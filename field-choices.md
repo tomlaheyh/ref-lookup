@@ -21,8 +21,8 @@ These apply to every field below.
 - **Label by the true data period.** An unfinished year or month is marked as
   such, or left out.
 - **Say whether a number describes the article or the journal.** Journal lines
-  say so in their hover text. The one article-level line that sits in the
-  journal block starts with `DOI`.
+  say so in their hover text. An article-level line that sits in the journal
+  block starts with `DOI`.
 - **Prefer data already downloaded.** Most additions use fields in responses
   the page was already fetching. Only the MEDLINE share adds API calls.
 
@@ -79,6 +79,110 @@ Checked against four articles:
 | [10.3390/children12050616](https://doi.org/10.3390/children12050616) | 35 (review 34, production 1), Online. Dates exist only in PubMed. |
 | [10.1016/S0140-6736(24)02679-5](https://doi.org/10.1016/S0140-6736(24)02679-5) | 169 (review 119, production 50), Print. No online date in either source. |
 | [10.1056/NEJMoa1511939](https://doi.org/10.1056/NEJMoa1511939) | N/A. The journal supplies no received or accepted dates. |
+
+### DOI access delay: `12 months (PMC embargo)`
+
+- **What it is:** the shortest known delay between an article being published
+  and a free copy existing. It states the delay and where it was found, and
+  nothing more.
+- **No new API calls.** It reads three things the page already downloads:
+  PubMed's PMC release date, Crossref's licence start date, and the
+  open-access type from Unpaywall or OpenAlex.
+- **The cases:**
+
+| Case | Line |
+|---|---|
+| PMC release a whole number of months after publication | `12 months (PMC embargo)` |
+| PMC release 31 days or more later, not whole months | `95 days (PMC)` |
+| Publisher's open licence starts late | `12 months (publisher)` or `240 days (publisher)` |
+| Free at publication, or within 31 days | `none` |
+| Nothing known | `N/A` |
+
+- **Shortest wins.** When a PMC delay and a publisher delay are both known, the
+  shorter one is shown, because that is when a free copy first exists.
+- **"Embargo" only on evidence.** The word is used only for a PMC release that
+  falls on a whole number of months. Other gaps are given in days without it.
+- **No release date on the line.** It does not say when the copy became free,
+  or whether it is free yet. Considered and left out to keep the card short.
+- **Label.** `Embargo` asserts intent we can only sometimes show. `Publish
+  delay` was rejected because the article was not published late, and it reads
+  like `DOI days to publish`. `Access delay` describes what is measured.
+- **Placement:** its own line between the SJR line and `DOI days to publish`,
+  so the two article-level timing lines sit together.
+
+What we found out about the data (2026-12-04):
+
+- **PubMed has no embargo field of its own.** An embargo in PubMed is a delay on
+  the PMC copy. While an article is held, the `esummary` record carries three
+  markers: a `history` entry with `pubstatus: "pmc-release"` and a future date,
+  an `articleids` entry of type `pmcid` whose value includes `embargo-date`, and
+  the attribute `Embargoed in PMC`. After release only the `history` date
+  remains. Seen on PMID 43128652 (held) and PMID 39104674 (released).
+- **Every article in PMC has a release date in the API**, embargoed or not. For
+  an open-access article it is usually the publication date (PMID 40426795). So
+  the date being there proves nothing; the gap does.
+- **The API keeps the date; the bulk files drop it.** In the downloadable PubMed
+  XML the date is present only while the article is held. The API still
+  returned it for all 4,000 released records sampled. Two consequences: our
+  local PubMed database cannot study embargoes that ended before its last full
+  load, and the card, which uses the API, can show a delay for any year.
+- **A one-month cutoff is not enough to say "embargo".** Measured from the issue
+  date it labels 21.7% of open-access articles as embargoed; from the online
+  date, else the issue date, 7.9%.
+- **The clock differs by journal.** Of embargoed records, 39.7% release on a
+  month anniversary of the online date only, 36.5% of the issue date only, 10.4%
+  of both and 13.5% of neither. Lengths cluster at 12 months (about 32,000
+  records), 6 months (about 4,900) and 24 months (about 600).
+- **Whole months are the reliable sign.** 83.3% of embargoed records release on
+  a whole-month anniversary of one of the two dates, against 1.1% of open ones.
+- **A future date means held now.** 24,309 records had a release date after
+  2026-12-04; PubMed's own filter `pubmed pmc embargo[sb]` returned 24,700 the
+  same day.
+- **A release date can move.** 0.6% of records changed date between bulk
+  versions, and of 400 sampled that left the bulk files early, 126 were
+  released sooner than first stated. The card shows what PubMed says that day.
+- **Crossref is a separate signal.** A publisher can state that its open licence
+  starts late. Seen in *Cell* (about 12 months) and *Journal of Neuroscience*
+  (6 to 8 months). PMID 39104674 was held 12 months in PMC and its Crossref
+  record shows no delay at all, so neither source replaces the other.
+
+How the rules follow from that:
+
+- **Measured from the online date, else the issue date.** A month-only issue
+  date counts as the 1st, as PMC appears to do. A year-only or season date is
+  not used: measured from 1 January, an open article looks held for months.
+- **Both dates are tried for the whole-month test.** When both fit, the shorter
+  term is shown. PMID 43128652 is 24 months from its online date and 12 from its
+  issue date, and shows 12.
+- **Under 31 days, or released before publication, is `none`.** Small gaps in
+  open records are processing delay.
+- **Crossref: the start date, not `delay-in-days`.** Crossref counts the days
+  from the first of the issue month, which turns a 12-month delay into 375 to
+  383 days.
+- **Crossref: open licences on the published version only.** Creative Commons
+  licences and Elsevier's open-access user licence count. Text-mining and
+  sharing-policy entries are ignored; one *Cell* record lists eight licences
+  and only one is the article's.
+- **A fully open-access journal is `none`** (Unpaywall or OpenAlex type gold or
+  diamond).
+- **Hybrid with no licence date is `N/A`, not `none`.** *Journal of
+  Neuroscience* shows an open licence can start months late, so without a date
+  we cannot say there was no delay.
+
+The full analysis, with method, tables by journal and test PMIDs for every gap
+size, is in
+[pmc_release_dates_analysis_2026-12-04.pdf](pmc_release_dates_analysis_2026-12-04.pdf).
+It covers 3,347,930 PubMed records added in 2025 and 2026.
+
+Checked by running the rules in code on the records PubMed returned, not yet
+in a browser. The publisher cases were run on dates taken from Crossref, with
+the *Cell* online date assumed, so they are not listed as checked:
+
+| Article | Result |
+|---|---|
+| PMID 43128652, held until Dec 2028 | 12 months (PMC embargo) |
+| [10.1007/s11571-023-10063-z](https://doi.org/10.1007/s11571-023-10063-z), released Aug 2025 | 12 months (PMC embargo) |
+| [10.3390/children12050616](https://doi.org/10.3390/children12050616), open access | none |
 
 ## Journal fields
 
@@ -206,3 +310,9 @@ Checked against four articles:
   present it only opens the ISSN Portal.
 - Which no-date journals deposit received and accepted dates with Crossref but
   not PubMed, which decides how much the Crossref fallback adds.
+- Whether the access-delay rules hold for older articles. They were tested only
+  on records added to PubMed in 2025 and 2026.
+- How many publishers state a delayed licence in Crossref. Only three were
+  looked at, chosen because a delay was expected.
+- The card builds a "Free PDF" link from any PMC ID, including one whose PMC
+  copy is still held.

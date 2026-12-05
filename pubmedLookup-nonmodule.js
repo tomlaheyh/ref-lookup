@@ -232,6 +232,9 @@ const PubMedLookup = {
       data.pubmedAcceptedDate = result.history?.find(h => h.pubstatus === 'accepted')?.date || '';
       data.pubmedAheadOfPrintDate = result.history?.find(h => h.pubstatus === 'aheadofprint')?.date || '';
       data.pubmedEpubDate = result.epubdate || '';
+      // Date the PMC copy is (or was) released, e.g. "2028/12/01 00:00". Every article in PMC
+      // has one; it is in the future while the article is embargoed. Used for DOI access delay.
+      data.pubmedPmcReleaseDate = result.history?.find(h => h.pubstatus === 'pmc-release')?.date || '';
       data.pubmedIssueDate = result.pubdate || '';   // journal issue date, e.g. "2025 Jan 25" or "2020 Apr"
 
       // Store NLM unique ID
