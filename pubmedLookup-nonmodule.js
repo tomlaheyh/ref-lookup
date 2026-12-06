@@ -162,6 +162,8 @@ const PubMedLookup = {
       // Check for corrections and retractions
       let hasCorrection = false;
       let hasRetraction = false;
+      let hasEOC = false;
+      let eocPmid = '';
       let correctionPmid = '';
       let retractionPmid = '';
       let originalPmid = '';
@@ -175,6 +177,11 @@ const PubMedLookup = {
           if (ref.reftype === 'Retraction in') {
             hasRetraction = true;
             retractionPmid = ref.pmid ? ref.pmid.toString() : '';
+          }
+          // An expression of concern has been published about this article
+          if (ref.reftype === 'Expression of concern in') {
+            hasEOC = true;
+            eocPmid = ref.pmid ? ref.pmid.toString() : '';
           }
           // For notices themselves - capture the original article
           if (ref.reftype === 'Erratum for') {
@@ -196,6 +203,8 @@ const PubMedLookup = {
       data.pubmedCorrectionPMID = correctionPmid;
       data.pubmedHasRetraction = hasRetraction;
       data.pubmedRetractionPMID = retractionPmid;
+      data.pubmedHasEOC = hasEOC;
+      data.pubmedEocPMID = eocPmid;
       data.pubmedOriginalPMID = originalPmid;
 
       // Check if preprint

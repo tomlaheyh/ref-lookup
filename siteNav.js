@@ -66,7 +66,7 @@
       '#site-nav-bar .site-nav-hint {',
       '  font-size: 12px;',
       '  font-weight: 400;',
-      '  color: #888880;',
+      '  color: #6b6b63;',
       '  margin-left: 40px;',
       '  letter-spacing: 0;',
       '}',

@@ -87,7 +87,7 @@ The <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">&nocache</c
 <strong>?</strong> — this help panel. Close it with the ×, the Escape key, or by clicking anywhere outside it.
 <strong>Export CSV</strong> — appears once you have results (see CSV Export below).
 <strong>Clear list</strong> — removes every result card except the newest one at the top, and clears any error cards. It does not clear the whole page; to start completely fresh, reload without a <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">?doi=</code> parameter.
-<strong>Advanced Retraction Search</strong> — opens the Retraction Watch Database directly, for searching retractions by author, journal, subject or reason rather than by DOI.`,
+<strong>Advanced Retraction Search</strong> — opens the Retraction Watch Database. When a result on the page is retracted, it opens the record for that paper, found by its title (the newest retracted result if there are several); the record gives the reason for the retraction. Otherwise it opens the blank search form, for searching retractions by author, journal, subject or reason.`,
       ref: 'https://retractiondatabase.org/RetractionSearch.aspx'
     },
     {
@@ -125,13 +125,13 @@ The <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">&nocache</c
 
 <strong>CrossRef:</strong> Uses the <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">update-to</code> and <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">updated-by</code> fields. Detects: retraction, correction, expression of concern, reinstatement, and withdrawal. Sources include publishers and Retraction Watch.
 
-<strong>PubMed:</strong> Uses eSummary references (Erratum in, Retraction in, Retraction of) and publication types (Retracted Publication, Published Erratum, Retraction Notice; called Retraction of Publication before 2026).
+<strong>PubMed:</strong> Uses eSummary references (Erratum in, Retraction in, Retraction of, Expression of concern in) and publication types (Retracted Publication, Published Erratum, Retraction Notice; called Retraction of Publication before 2026).
 
 <strong>OpenAlex:</strong> Uses its single retracted yes/no flag for the article. OpenAlex takes its retraction data from Retraction Watch, as CrossRef does, so those two usually agree; PubMed is the independent check.
 
-<strong>The rule:</strong> an article counts as retracted when any one of the three sources says so. That one answer drives the red RETRACTED title prefix, the quality badge, the alert under the input box, the Text version, the CSV and the Chrome extension summary. A retraction notice is not a retracted paper: a record that is itself a notice is labelled Retraction Notice and is not counted.
+<strong>The rule:</strong> an article counts as retracted when any one of the three sources says so. That one answer drives the red RETRACTED title prefix, the quality badge, the alert under the input box, the Text version and the CSV. A retraction notice is not a retracted paper: a record that is itself a notice is labelled Retraction Notice and is not counted. An expression of concern works the same way with two sources: it is shown when CrossRef or PubMed records one (OpenAlex has no such flag), and a retraction of the same paper takes its place.
 
-Retractions and Expressions of Concern override the quality badge. When a date is available from CrossRef, it is shown alongside the status (e.g. "Retracted (Oct 29, 2018)"). "None" means the source was checked and nothing was found; "N/A" means the source was not available (e.g. article not in PubMed, or OpenAlex did not answer).`,
+Retractions and Expressions of Concern override the quality badge. When a date is available from CrossRef, it is shown alongside the status (e.g. "Retracted (Oct 29, 2018)"). "None" means the source was checked and nothing was found; "N/A" means the source was not available (e.g. the DOI is not registered with CrossRef, the article is not in PubMed, or OpenAlex did not answer). OpenAlex reads "Not retracted" rather than "None", because it only reports retractions and knows nothing about corrections or expressions of concern. Each source is named on the line, and several findings from one source are separated by commas.`,
       ref: 'https://www.crossref.org/blog/linking-corrections-and-retractions/'
     },
     {
@@ -145,7 +145,7 @@ Retractions and Expressions of Concern override the quality badge. When a date i
 
 This is overridden by <span style="color:#cc0000;font-weight:bold;">Retracted</span> or <span style="color:#e07000;font-weight:bold;">Expression of Concern</span> when applicable.
 
-The Retracted badge names the sources that flagged it, for example Retracted (Crossref, PubMed) or Retracted (OpenAlex only), so a single-source flag is easy to spot. The Retractions / Updates line shows what each source said.
+The Retracted badge names the sources that flagged it, for example Retracted (Crossref, PubMed) or Retracted (OpenAlex only), so a single-source flag is easy to spot. The Expression of Concern badge does the same, for example Expression of Concern (PubMed only). The Retractions / Updates line shows what each source said.
 
 Note: SJR measures journal-level visibility, not individual article quality. It is one signal among many.`,
       ref: 'https://www.scimagojr.com/aboutus.php'
@@ -351,6 +351,11 @@ Different sources (Google Scholar, Scopus, Web of Science) calculate these metri
       label: 'Altmetric',
       description: 'Links to the Altmetric details page for the DOI. The Altmetric Attention Score measures online attention including social media, news, policy documents, and blog mentions.',
       ref: 'https://help.altmetric.com/en/articles/9800513'
+    },
+    {
+      label: 'Connected Papers',
+      description: 'Links to the Connected Papers graph for the DOI. Connected Papers draws a visual map of papers related to this one, based on the citations and references they share, which helps find similar work that does not cite it directly.',
+      ref: 'https://www.connectedpapers.com/about'
     },
     {
       label: 'CORE',

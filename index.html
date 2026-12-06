@@ -108,21 +108,6 @@
       padding: 0 16px 40px;
     }
 
-    nav.site-nav {
-      max-width: 1400px;
-      margin: 0 auto;
-      padding: 12px 0 10px;
-      font-family: var(--mono);
-      font-size: 12.5px;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px 18px;
-      border-bottom: 1px solid var(--border);
-    }
-    nav.site-nav a { color: var(--accent); text-decoration: none; }
-    nav.site-nav a:hover, nav.site-nav a:focus { color: var(--accent2); text-decoration: underline; }
-    nav.site-nav a[aria-current="page"] { color: var(--text); font-weight: 600; }
-
     header {
       max-width: 1400px;
       margin: 0 auto;
@@ -410,7 +395,7 @@
     <button id="helpBtn" onclick="DOIHelp.showHelpModal()" title="Help">?</button>
     <button id="exportBtn" onclick="exportCSV()">Export CSV</button>
     <button id="clearBtn" onclick="clearList()">Clear list</button>
-    <button id="retractionSearchBtn" onclick="window.open('https://retractiondatabase.org/RetractionSearch.aspx?', '_blank')">Advanced Retraction Search</button>
+    <button id="retractionSearchBtn" onclick="openRetractionWatch()">Advanced Retraction Search</button>
     <div id="status" style="margin-left:auto;"></div>
     <div style="display:flex; flex-direction:column; align-items:flex-end;">
       <a href="https://chromewebstore.google.com/detail/easy-cite-retractions-cit/eeefkdjjcilinphodokjljocffkkgkfa?utm_source=ext_app_menu" target="_blank" title="Easy Cite Chrome extension — adds a &quot;Ref&quot; button to DOIs on any page: retraction check, citations, and a link here" style="font-family:var(--mono); font-size:13px; font-weight:600; color:var(--accent); text-decoration:none; padding:2px 0; white-space:nowrap;">&mdash; Easy Cite Extension &mdash;</a>
@@ -497,6 +482,23 @@
         </div>
       `;
       results.appendChild(el);
+    }
+
+    // "Advanced Retraction Search": if a result on the page is retracted, open the Retraction
+    // Watch record for the newest such result; otherwise open the blank search form.
+    // The database takes no DOI in its address (only author, title, journal, publisher),
+    // so the record is found by the paper's title.
+    function openRetractionWatch() {
+      const base = 'https://retractiondatabase.org/RetractionSearch.aspx';
+      const r = _allResults.find(x => x._isRetracted && (x.doiOrgTitle || x.raTitle));
+      const title = r
+        ? String(r.doiOrgTitle || r.raTitle).replace(/<[^>]+>/g, '').replace(/^\s*RETRACTED( ARTICLE)?:\s*/i, '').trim()
+        : '';
+      // The site decodes the value with unescape(), so escape() is the matching encoder
+      const url = title
+        ? `${base}#?${encodeURIComponent('ttl=' + escape(title).replace(/\+/g, '%2B'))}`
+        : `${base}?`;
+      window.open(url, '_blank');
     }
 
     // Fill the input with an example and run it

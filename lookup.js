@@ -251,6 +251,17 @@ function _retractionSources(result, crossrefRetraction, crossrefIsNotice) {
   return by;
 }
 
+// THE expression-of-concern rule, beside the retraction rule: a paper carries one when
+// Crossref or PubMed says so (OpenAlex has no such flag). Returns the names of the sources;
+// an empty list means none. A retraction supersedes it, so callers show an expression of
+// concern only when the paper is not also retracted.
+function _eocSources(result, crossrefEOC) {
+  const by = [];
+  if (crossrefEOC) by.push('Crossref');
+  if (result.pubmedHasEOC) by.push('PubMed');
+  return by;
+}
+
 function _sjrBand(q) {
   return { Q1: 'top 25%', Q2: '25–50%', Q3: '50–75%', Q4: 'bottom 25%' }[q] || '';
 }
@@ -729,8 +740,9 @@ function _buildTextOverview(result, ctx) {
     const by = retractedBy.join(', ');
     p1.push(`<span class="dl-warn">This paper has been retracted${d ? ` (${d})` : ''}.</span> Its findings should not be relied on.${src(by)}`);
   } else {
-    if (has('expression-of-concern')) {
-      p1.push(`<span class="dl-warn-amber">The publisher has issued an expression of concern</span>, meaning questions have been raised about this paper that are not yet resolved.${src('Crossref')}`);
+    const eocBy = result._eocBy || [];   // set by showDOIModal before this runs
+    if (eocBy.length) {
+      p1.push(`<span class="dl-warn-amber">The publisher has issued an expression of concern</span>, meaning questions have been raised about this paper that are not yet resolved.${src(eocBy.join(', '))}`);
     }
     if (has('withdrawal')) p1.push(`A withdrawal notice is recorded for this paper.${src('Crossref')}`);
     const corrCr = has('correction');
@@ -1225,6 +1237,10 @@ function showDOIModal(result, linksHtml) {
   const _retractedBy = _retractionSources(result, _updateEntries.some(e => e.type === 'retraction'), _noticeEntries.some(e => e.type === 'retraction'));
   result._retractedBy = _retractedBy;
   result._isRetracted = _retractedBy.length > 0;
+  // Expression of concern: one rule too (index.html reads _hasEOC for the alerts and the CSV).
+  const _eocBy = _eocSources(result, _updateEntries.some(e => e.type === 'expression-of-concern'));
+  result._eocBy = _eocBy;
+  result._hasEOC = _eocBy.length > 0;
 
   // Title — strip any existing "RETRACTED: " prefix from the title itself to avoid doubling
   if (summaryTitle) {
@@ -1302,6 +1318,11 @@ function showDOIModal(result, linksHtml) {
     if (result.pubmedHasRetraction && result.pubmedRetractionPMID)   pmParts.push(`Retraction in PMID:${result.pubmedRetractionPMID}`);
     else if (result.pubmedHasRetraction)                             pmParts.push('Retraction in');
     if (result.pubmedPublicationTypes?.includes('Retraction of Publication') || result.pubmedPublicationTypes?.includes('Retraction Notice')) pmParts.push('Retraction Notice');
+    // Like the Crossref part: a retraction knocks out the expression of concern
+    if (result.pubmedHasEOC && !result.pubmedIsRetractedPublication && !result.pubmedHasRetraction) {
+      pmParts.push(result.pubmedEocPMID ? `Expression of concern in PMID:${result.pubmedEocPMID}` : 'Expression of Concern');
+    }
+    if (result.pubmedPublicationTypes?.includes('Expression of Concern')) pmParts.push('Expression of Concern Notice');
     if (result.pubmedPublicationTypes?.includes('Published Erratum')) pmParts.push('Erratum Notice');
     if (result.pubmedHasCorrection && result.pubmedCorrectionPMID)   pmParts.push(`Erratum PMID:${result.pubmedCorrectionPMID}`);
     else if (result.pubmedHasCorrection)                             pmParts.push('Erratum');
@@ -1326,29 +1347,33 @@ function showDOIModal(result, linksHtml) {
       if (p === 'Retracted') return `<span style="color:#cc0000;">Retracted${dateStr}</span>`;
       return `${p}${dateStr}`;
     });
-    const crossrefLabel = parts.length > 0 ? ` ${formatCrossrefParts.join(' | ')} (Crossref)` : ' None';
+    // Each source is named and its findings are comma-separated, so " | " only ever divides sources.
+    // N/A = Crossref is not the agency for this DOI, so it was never the place to look.
+    const crossrefLabel = parts.length > 0 ? formatCrossrefParts.join(', ')
+                        : (result.doiOrgRa === 'Crossref' ? 'None' : 'N/A');
 
     const formatPmParts = pmParts.map(p =>
       p === 'Retracted Publication' ? `<span style="color:#cc0000;">Retraction</span>` : p
     );
-    const pmStatus = formatPmParts.length > 0 ? formatPmParts.join(' | ') : (result.pubmedFound ? 'None' : 'N/A');
-    // OpenAlex has one yes/no flag. N/A = OpenAlex has no record or did not answer.
+    const pmStatus = formatPmParts.length > 0 ? formatPmParts.join(', ') : (result.pubmedFound ? 'None' : 'N/A');
+    // OpenAlex has one yes/no flag for retraction only (it knows nothing of corrections or
+    // expressions of concern), so its clean answer is "Not retracted", not "None".
+    // N/A = OpenAlex has no record or did not answer.
     // Flagged by OpenAlex but not counted by the rule = this record is a retraction notice.
     const oaStatus = _retractedBy.includes('OpenAlex') ? `<span style="color:#cc0000;">Retracted</span>`
                    : result._oaIsRetracted === true ? 'Retraction Notice'
-                   : result._oaIsRetracted === false ? 'None' : 'N/A';
-    html += `<div style="font-size: 17px; font-weight: bold; color: #333; margin-bottom: 6px;">Retractions/Updates:${crossrefLabel} &nbsp;|&nbsp; PubMed: ${pmStatus} &nbsp;|&nbsp; OpenAlex: ${oaStatus}</div>`;
+                   : result._oaIsRetracted === false ? 'Not retracted' : 'N/A';
+    html += `<div style="font-size: 17px; font-weight: bold; color: #333; margin-bottom: 6px;">Retractions/Updates: Crossref: ${crossrefLabel} &nbsp;|&nbsp; PubMed: ${pmStatus} &nbsp;|&nbsp; OpenAlex: ${oaStatus}</div>`;
   }
 
   // Quality on its own highlighted line
   {
     const _hasRetraction = result._isRetracted;
-    const _hasEOC        = _updateEntries.some(e => e.type === 'expression-of-concern');
-    result._hasEOC = _hasEOC;
+    const _hasEOC        = result._hasEOC;
     if (_hasRetraction) {
       html += `<div style="display: inline-block; margin-bottom: 10px; padding: 3px 12px; background: #fff0f0; border: 1px solid #cc0000; font-size: 17px; font-weight: bold; color: #cc0000;">Quality: Retracted (${_retractedBy.length === 1 ? `${_retractedBy[0]} only` : _retractedBy.join(', ')})</div>`;
     } else if (_hasEOC) {
-      html += `<div style="display: inline-block; margin-bottom: 10px; padding: 3px 12px; background: #fff8e1; border: 1px solid #e07000; font-size: 17px; font-weight: bold; color: #e07000;">Quality: Expression of Concern</div>`;
+      html += `<div style="display: inline-block; margin-bottom: 10px; padding: 3px 12px; background: #fff8e1; border: 1px solid #e07000; font-size: 17px; font-weight: bold; color: #e07000;">Quality: Expression of Concern (${_eocBy.length === 1 ? `${_eocBy[0]} only` : _eocBy.join(', ')})</div>`;
     } else {
       html += `<div style="display: inline-block; margin-bottom: 10px; padding: 3px 12px; background: ${qualityBg}; border: 1px solid ${qualityBorder}; font-size: 17px; font-weight: bold; color: ${qualityText};">Quality: ${quality}</div>`;
     }
