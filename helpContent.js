@@ -17,7 +17,7 @@ const DOIHelp = {
     },
     {
       label: 'Quick demo — type "example"',
-      description: 'You do not need a DOI to try this. Type <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">example</code> (or <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">sample</code>, <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">demo</code>, <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">try</code>) and press Enter to run a live lookup on a real article. Type <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;color:#cc0000;">tryretraction</code> (or <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;color:#cc0000;">try retraction</code> / <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;color:#cc0000;">tryretracted</code>) to load a known retracted paper and see how a retraction is flagged. These are real lookups, not screenshots — every panel behaves exactly as it would for your own DOI.',
+      description: 'You do not need a DOI to try this. Type <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">example</code> (or <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">sample</code>, <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">demo</code>, <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">try</code>) and press Enter to run a live lookup on a real article. Type <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;color:#cc0000;">tryretraction</code> (or <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;color:#cc0000;">try retraction</code> / <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;color:#cc0000;">tryretracted</code>) to load a known retracted paper and see how a retraction is flagged. These are real lookups, not screenshots — every panel behaves exactly as it would for your own DOI. Before your first lookup the page also offers four clickable examples under the input box: an article, a retracted paper, a journal and a text search.',
       ref: null
     },
     {
@@ -97,7 +97,7 @@ The <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">&nocache</c
     },
     {
       label: 'Chrome extension',
-      description: 'A companion Chrome extension, <a href="https://chromewebstore.google.com/detail/easy-cite-retractions-cit/eeefkdjjcilinphodokjljocffkkgkfa?utm_source=ext_app_menu" target="_blank" style="color:#005a8c;">Easy Cite</a>, adds a small "Ref" button next to DOIs it finds on any web page — journal tables of contents, PubMed results, reference lists. The button turns red when the article is retracted; clicking it gives a citation in five styles or opens that DOI here. Scanning can be switched on and off. The link to install it sits at the right-hand end of the button row.',
+      description: 'A companion Chrome extension, <a href="https://chromewebstore.google.com/detail/easy-cite-retractions-cit/eeefkdjjcilinphodokjljocffkkgkfa?utm_source=ext_app_menu" target="_blank" style="color:#005a8c;">Easy Cite</a>, adds a small "Ref" button next to DOIs it finds on any web page — journal tables of contents, PubMed results, reference lists. The button turns red when the article is retracted; clicking it gives a citation in five styles or opens that DOI here. Scanning can be switched on and off. A second extension, PubMed Citation Bar, works inside PubMed: it adds citation counts, Altmetric and journal scores to search results and can rank up to 1,000 results by a score you define, showing only the top ones. The links to install both sit at the right-hand end of the button row.',
       ref: 'https://chromewebstore.google.com/detail/easy-cite-retractions-cit/eeefkdjjcilinphodokjljocffkkgkfa'
     },
     // =====================
@@ -121,13 +121,13 @@ The <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">&nocache</c
     },
     {
       label: 'Retractions / Updates',
-      description: `Shows retraction and correction status from three independent sources:
+      description: `Shows retraction and correction status from three sources:
 
 <strong>CrossRef:</strong> Uses the <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">update-to</code> and <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">updated-by</code> fields. Detects: retraction, correction, expression of concern, reinstatement, and withdrawal. Sources include publishers and Retraction Watch.
 
 <strong>PubMed:</strong> Uses eSummary references (Erratum in, Retraction in, Retraction of) and publication types (Retracted Publication, Published Erratum, Retraction Notice; called Retraction of Publication before 2026).
 
-<strong>OpenAlex:</strong> Uses its single retracted yes/no flag for the article.
+<strong>OpenAlex:</strong> Uses its single retracted yes/no flag for the article. OpenAlex takes its retraction data from Retraction Watch, as CrossRef does, so those two usually agree; PubMed is the independent check.
 
 <strong>The rule:</strong> an article counts as retracted when any one of the three sources says so. That one answer drives the red RETRACTED title prefix, the quality badge, the alert under the input box, the Text version, the CSV and the Chrome extension summary. A retraction notice is not a retracted paper: a record that is itself a notice is labelled Retraction Notice and is not counted.
 
@@ -366,6 +366,21 @@ Different sources (Google Scholar, Scopus, Web of Science) calculate these metri
       label: 'Google Scholar',
       description: 'Links to a Google Scholar search for the DOI. Google Scholar provides its own citation counts and related articles.',
       ref: 'https://scholar.google.com/intl/en/scholar/about.html'
+    },
+    {
+      label: 'Lens.org',
+      description: 'Links to the Lens.org record for the DOI. Lens.org is a free scholarly and patent search; its record shows the full author and affiliation list, citing works and citing patents.',
+      ref: 'https://about.lens.org/'
+    },
+    {
+      label: 'OpenCitations',
+      description: 'Links to the OpenCitations list of papers that cite this DOI. OpenCitations publishes open citation links between papers and nothing else, free and without an account.',
+      ref: 'https://opencitations.net/'
+    },
+    {
+      label: 'PubPeer',
+      description: 'Links to a PubPeer search for the DOI. PubPeer hosts public comments on published papers, often raised before any journal action. A comment thread is informal discussion, not a finding against the paper, and an empty result simply means nobody has commented.',
+      ref: 'https://pubpeer.com/'
     },
     // =====================
     // CONNECTIONS GRAPH
