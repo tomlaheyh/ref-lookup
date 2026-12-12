@@ -123,9 +123,9 @@ The <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">&nocache</c
       label: 'Retractions / Updates',
       description: `Shows retraction and correction status from three sources:
 
-<strong>CrossRef:</strong> Uses the <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">update-to</code> and <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">updated-by</code> fields. Detects: retraction, correction, expression of concern, reinstatement, and withdrawal. Sources include publishers and Retraction Watch.
+<strong>CrossRef:</strong> Uses the <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">update-to</code> and <code style="font-size:12px;background:#f0f0f0;padding:1px 5px;">updated-by</code> fields. Detects: retraction, partial retraction, correction (including errata and corrigenda), expression of concern, withdrawal and removal. Reinstatement is checked too, though Crossref currently records none. Sources include publishers and Retraction Watch.
 
-<strong>PubMed:</strong> Uses eSummary references (Erratum in, Retraction in, Retraction of, Expression of concern in) and publication types (Retracted Publication, Published Erratum, Retraction Notice; called Retraction of Publication before 2026).
+<strong>PubMed:</strong> Uses eSummary references (Erratum in, Retraction in, Retraction of, Expression of concern in, Corrected and republished in/from) and publication types (Retracted Publication, Published Erratum, Retraction Notice; called Retraction of Publication before 2026). A paper that was retracted and then republished shows Retracted and republished in PMID:…, and the new version shows Corrected and republished from PMID:….
 
 <strong>OpenAlex:</strong> Uses its single retracted yes/no flag for the article. OpenAlex takes its retraction data from Retraction Watch, as CrossRef does, so those two usually agree; PubMed is the independent check.
 

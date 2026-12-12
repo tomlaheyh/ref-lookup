@@ -70,7 +70,7 @@
       var arr = lists[L].arr;
       for (var i = 0; i < arr.length; i++) {
         if (lists[L].fromUpdateTo && String(arr[i].DOI || '').toLowerCase() !== own) continue; // this DOI is the notice
-        var t = String(arr[i]['update-type'] || arr[i].type || '').toLowerCase();
+        var t = String(arr[i]['update-type'] || arr[i].type || '').toLowerCase().replace(/_/g, '-'); // Crossref: expression_of_concern
         if (BLOCKED_TYPES.indexOf(t) !== -1) return true;
       }
     }

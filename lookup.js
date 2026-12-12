@@ -262,6 +262,13 @@ function _eocSources(result, crossrefEOC) {
   return by;
 }
 
+// Crossref spells update types inconsistently (expression_of_concern, Erratum, corrigendum).
+// One canonical name per type; erratum and corrigendum count as corrections.
+function _canonUpdateType(raw) {
+  const t = String(raw || '').toLowerCase().replace(/_/g, '-');
+  return (t === 'erratum' || t === 'corrigendum') ? 'correction' : t;
+}
+
 function _sjrBand(q) {
   return { Q1: 'top 25%', Q2: '25–50%', Q3: '50–75%', Q4: 'bottom 25%' }[q] || '';
 }
@@ -1207,14 +1214,14 @@ function showDOIModal(result, linksHtml) {
   const _ownDoi = (result.doiOrgDoi || '').toLowerCase();
   const _allUpdateEntries = (() => {
     if (result.doiOrgRa !== 'Crossref') return [];
-    const UPDATE_TYPES = ['retraction', 'correction', 'expression-of-concern', 'reinstatement', 'withdrawal'];
+    const UPDATE_TYPES = ['retraction', 'partial-retraction', 'correction', 'expression-of-concern', 'reinstatement', 'withdrawal', 'removal'];
     const map = new Map();
     const ingest = (raw, fromUpdateTo) => {
       if (!raw) return;
       try {
         const arr = JSON.parse(raw);
         for (const u of arr) {
-          const t = (u['update-type'] || u.type || '').toLowerCase();
+          const t = _canonUpdateType(u['update-type'] || u.type);
           if (!UPDATE_TYPES.includes(t)) continue;
           const key = `${(u.DOI || '').toLowerCase()}|${t}`;
           if (!map.has(key)) {
@@ -1307,9 +1314,11 @@ function showDOIModal(result, linksHtml) {
     if (hasRetraction)                      parts.push('Retracted');
     if (hasRetraction && has('reinstatement')) parts.push('Reinstated');
     if (!hasRetraction && has('expression-of-concern')) parts.push('Expression of Concern');
+    if (has('partial-retraction'))          parts.push('Partial Retraction');
     if (has('withdrawal'))                  parts.push('Withdrawal');
+    if (has('removal'))                     parts.push('Removal');
     if (!hasRetraction && has('correction')) parts.push('Correction');
-    const NOTICE_LABELS = { 'retraction': 'Retraction Notice', 'correction': 'Correction Notice', 'expression-of-concern': 'Expression of Concern Notice', 'reinstatement': 'Reinstatement Notice', 'withdrawal': 'Withdrawal Notice' };
+    const NOTICE_LABELS = { 'retraction': 'Retraction Notice', 'correction': 'Correction Notice', 'expression-of-concern': 'Expression of Concern Notice', 'reinstatement': 'Reinstatement Notice', 'withdrawal': 'Withdrawal Notice', 'partial-retraction': 'Partial Retraction Notice', 'removal': 'Removal Notice' };
     for (const t of new Set(_noticeEntries.map(e => e.type))) parts.push(NOTICE_LABELS[t]);
 
     // PubMed retraction/correction status
@@ -1324,6 +1333,12 @@ function showDOIModal(result, linksHtml) {
     }
     if (result.pubmedPublicationTypes?.includes('Expression of Concern')) pmParts.push('Expression of Concern Notice');
     if (result.pubmedPublicationTypes?.includes('Published Erratum')) pmParts.push('Erratum Notice');
+    // Corrected and republished: retracted-and-republished when PubMed also records a retraction
+    if (result.pubmedRepublishedInPMID) {
+      const retr = result.pubmedIsRetractedPublication || result.pubmedHasRetraction;
+      pmParts.push(`${retr ? 'Retracted' : 'Corrected'} and republished in PMID:${result.pubmedRepublishedInPMID}`);
+    }
+    if (result.pubmedRepublishedFromPMID) pmParts.push(`Corrected and republished from PMID:${result.pubmedRepublishedFromPMID}`);
     if (result.pubmedHasCorrection && result.pubmedCorrectionPMID)   pmParts.push(`Erratum PMID:${result.pubmedCorrectionPMID}`);
     else if (result.pubmedHasCorrection)                             pmParts.push('Erratum');
 
@@ -1332,7 +1347,9 @@ function showDOIModal(result, linksHtml) {
       const typeLookup = p === 'Retracted' ? 'retraction'
                        : p === 'Reinstated' ? 'reinstatement'
                        : p === 'Expression of Concern' ? 'expression-of-concern'
+                       : p === 'Partial Retraction' ? 'partial-retraction'
                        : p === 'Withdrawal' ? 'withdrawal'
+                       : p === 'Removal' ? 'removal'
                        : p === 'Correction' ? 'correction' : null;
       const entry = typeLookup ? _updateEntries.find(e => e.type === typeLookup) : null;
       let dateStr = '';
@@ -2815,7 +2832,7 @@ async function checkAllDOILinks(doi, result) {
   // Test DOI (retraction notice): look up the update-to DOI of the above
   {
     const isCrossRef = result.doiOrgRa === 'Crossref';
-    const UPDATE_TYPES = ['retraction', 'correction', 'expression-of-concern', 'reinstatement', 'withdrawal'];
+    const UPDATE_TYPES = ['retraction', 'partial-retraction', 'correction', 'expression-of-concern', 'reinstatement', 'withdrawal', 'removal'];
 
     const ownDoi = (result.doiOrgDoi || doi || '').toLowerCase();
     const parseUpdates = (raw, fromUpdateTo) => {
@@ -2824,7 +2841,7 @@ async function checkAllDOILinks(doi, result) {
         const arr = JSON.parse(raw);
         const map = new Map();
         for (const u of arr) {
-          const t = (u['update-type'] || u.type || '').toLowerCase();
+          const t = _canonUpdateType(u['update-type'] || u.type);
           if (!UPDATE_TYPES.includes(t)) continue;
           const key = `${(u.DOI || '').toLowerCase()}|${t}`;
           if (!map.has(key)) {

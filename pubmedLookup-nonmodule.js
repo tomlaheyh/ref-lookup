@@ -167,6 +167,8 @@ const PubMedLookup = {
       let correctionPmid = '';
       let retractionPmid = '';
       let originalPmid = '';
+      let republishedInPmid = '';
+      let republishedFromPmid = '';
 
       if (result.references && Array.isArray(result.references)) {
         result.references.forEach(ref => {
@@ -190,6 +192,14 @@ const PubMedLookup = {
           if (ref.reftype === 'Retraction of') {
             originalPmid = ref.pmid ? ref.pmid.toString() : '';
           }
+          // Corrected and republished (e.g. PREDIMED, PMID 23432189 -> 29897866).
+          // The new version also lists the retraction notice as "from"; keep the first, the original.
+          if (ref.reftype === 'Corrected and republished in' && !republishedInPmid) {
+            republishedInPmid = ref.pmid ? ref.pmid.toString() : '';
+          }
+          if (ref.reftype === 'Corrected and republished from' && !republishedFromPmid) {
+            republishedFromPmid = ref.pmid ? ref.pmid.toString() : '';
+          }
         });
       }
 
@@ -206,6 +216,8 @@ const PubMedLookup = {
       data.pubmedHasEOC = hasEOC;
       data.pubmedEocPMID = eocPmid;
       data.pubmedOriginalPMID = originalPmid;
+      data.pubmedRepublishedInPMID = republishedInPmid;
+      data.pubmedRepublishedFromPMID = republishedFromPmid;
 
       // Check if preprint
       let isPreprint = false;
