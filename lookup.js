@@ -743,9 +743,13 @@ function _buildTextOverview(result, ctx) {
   const retractedCr = has('retraction');
   const retractedBy = result._retractedBy || [];   // set by showDOIModal before this runs
   if (retractedBy.length) {
-    const d = fmtDate(ue.find(e => e.type === 'retraction')?.date);
+    // Crossref withdrawal/removal with no retraction from any source: name it as such
+    const kindT = (!has('retraction') && retractedBy.length === 1 && retractedBy[0] === 'Crossref')
+      ? (has('withdrawal') ? 'withdrawal' : 'removal') : 'retraction';
+    const kind = { retraction: 'retracted', withdrawal: 'withdrawn', removal: 'removed' }[kindT];
+    const d = fmtDate(ue.find(e => e.type === kindT)?.date);
     const by = retractedBy.join(', ');
-    p1.push(`<span class="dl-warn">This paper has been retracted${d ? ` (${d})` : ''}.</span> Its findings should not be relied on.${src(by)}`);
+    p1.push(`<span class="dl-warn">This paper has been ${kind}${d ? ` (${d})` : ''}.</span> Its findings should not be relied on.${src(by)}`);
   } else {
     const eocBy = result._eocBy || [];   // set by showDOIModal before this runs
     if (eocBy.length) {
@@ -1241,7 +1245,8 @@ function showDOIModal(result, linksHtml) {
   const _updateEntries = _allUpdateEntries.filter(e => !e.isNotice);
   const _noticeEntries = _allUpdateEntries.filter(e => e.isNotice);
   // Retracted? One rule for the whole card and for index.html (alerts, CSV, extension summary).
-  const _retractedBy = _retractionSources(result, _updateEntries.some(e => e.type === 'retraction'), _noticeEntries.some(e => e.type === 'retraction'));
+  // Withdrawal and removal count as retracted too (Retraction Watch and the PPS call all three annulled)
+  const _retractedBy = _retractionSources(result, _updateEntries.some(e => ['retraction', 'withdrawal', 'removal'].includes(e.type)), _noticeEntries.some(e => e.type === 'retraction'));
   result._retractedBy = _retractedBy;
   result._isRetracted = _retractedBy.length > 0;
   // Expression of concern: one rule too (index.html reads _hasEOC for the alerts and the CSV).
