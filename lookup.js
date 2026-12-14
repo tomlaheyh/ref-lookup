@@ -286,7 +286,8 @@ function _citingEarliest(result) {
 // "cites" only - whether a retracted study feeds the paper's results needs the full text.
 function _citedProblemsHtml(result, isNotice) {
   const cp = result._citedProblems;
-  const style = 'font-size: 17px; font-weight: bold; color: #333; margin-bottom: 6px;';
+  // Same look as the author affiliation line: inherited size and weight, dark grey text
+  const style = 'color: #333; margin-bottom: 6px;';
   const line = (inner, extra = '') => `<div style="${style}">Cited problems: ${inner}${extra}</div>`;
   const grey = (t) => `<span style="color:#777;">${t}</span>`;
   // "Retracted" here also covers withdrawn, removed and retracted-and-republished; the details name the type
