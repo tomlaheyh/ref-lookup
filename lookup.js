@@ -296,8 +296,9 @@ function _citedProblemsHtml(result, isNotice) {
   if (cp.status === 'norefs') return line(grey('no references found in Crossref, OpenAlex or PubMed'));
   if (!cp.checked) return line(grey(`${cp.total} references found, but none has a DOI, PMID or OpenAlex ID to check`));
   const against = 'Retraction Watch, PubMed, Crossref, OpenAlex';   // the four sources of the retraction list
-  const chk = ` (checked ${cp.checked} of ${cp.total} references against ${against})`;
-  if (!cp.hits.length) return line(`none of ${cp.checked} checked references are retracted or under concern (${cp.total} references; checked against ${against})`);
+  const gap = cp.total - cp.checked;   // references with no ID any list could look up
+  const chk = ` (checked ${cp.checked} of ${cp.total} references against ${against}${gap > 0 ? `; ${gap} without DOI/PMID` : ''})`;
+  if (!cp.hits.length) return line(`none of ${cp.checked} checked references are retracted or under concern (${cp.total} references; checked against ${against}${gap > 0 ? `; ${gap} without DOI/PMID` : ''})`);
   const parts = [];
   if (cp.flag) parts.push(`<span style="color:#cc0000;">\u26A0 ${cp.flag} retracted over 1 yr before this paper</span>`);
   if (cp.later) parts.push(grey(`${cp.later} retracted after or within 1 yr of this paper`));
