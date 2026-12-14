@@ -210,7 +210,8 @@ function _icite12ParseLine(line) {
 // --- Cited problems: references that are retracted, withdrawn, removed or under an expression of concern ---
 // Data: retractions/retraction_subset.csv on this site, built monthly from the retraction
 // master (PubMed, Retraction Watch, Crossref, OpenAlex). Line 1: "# retraction list as of
-// YYYY-MM-DD, N rows"; then doi,pmid,openalex_id,code,date,basis,sources,rw_id.
+// YYYY-MM-DD, N rows"; then doi,pmid,openalex_id,code,date,basis,sources,rw_id, and the
+// optional reason,how,notice,reinstated,partial (read when present).
 //   code : R retraction, W withdrawal, X removal, P retracted and republished, E expression of concern
 //   basis: R reported date, U upper bound ("not later than"), blank = no date
 // Read once per page load (first lookup); the browser's HTTP cache handles repeat visits.
@@ -233,6 +234,10 @@ function _loadRetSubset() {
       const c = { doi: col('doi'), pmid: col('pmid'), oa: col('openalex_id'), code: col('code'),
                   date: col('date'), basis: col('basis'), src: col('sources'), rw: col('rw_id') };
       if (Object.values(c).some(v => v < 0)) throw new Error('unexpected columns');
+      // Optional columns: reason (short label), how (how the retraction is known), notice
+      // (PMID or DOI of the notice), reinstated (Retraction Watch date), partial ("yes")
+      const o = { reason: col('reason'), how: col('how'), notice: col('notice'), reinstated: col('reinstated'), partial: col('partial') };
+      const opt = (f, k) => (o[k] >= 0 ? f[o[k]] || '' : '');
       const byDoi = new Map(), byPmid = new Map(), byOa = new Map();
       let rows = 0;
       for (; i < lines.length; i++) {
@@ -240,7 +245,9 @@ function _loadRetSubset() {
         if (!line) continue;
         const f = line.indexOf('"') >= 0 ? _icite12ParseLine(line) : line.split(',');
         const rec = { doi: f[c.doi] || '', pmid: f[c.pmid] || '', oa: f[c.oa] || '', code: f[c.code] || '',
-                      date: f[c.date] || '', basis: f[c.basis] || '', src: f[c.src] || '', rw: f[c.rw] || '' };
+                      date: f[c.date] || '', basis: f[c.basis] || '', src: f[c.src] || '', rw: f[c.rw] || '',
+                      reason: opt(f, 'reason'), how: opt(f, 'how'), notice: opt(f, 'notice'),
+                      reinstated: opt(f, 'reinstated'), partial: opt(f, 'partial') };
         rows++;
         if (rec.doi) byDoi.set(rec.doi, rec);
         if (rec.pmid) byPmid.set(rec.pmid, rec);
@@ -303,10 +310,21 @@ function _citedProblemsHtml(result, isNotice) {
   if (cp.flag) parts.push(`<span style="color:#cc0000;">\u26A0 ${cp.flag} retracted over 1 yr before this paper</span>`);
   if (cp.later) parts.push(grey(`${cp.later} retracted after or within 1 yr of this paper`));
   if (cp.uncertain) parts.push(grey(`${cp.uncertain} retracted, date uncertain`));
+  if (cp.partial) parts.push(grey(`${cp.partial} partially retracted`));
+  if (cp.reinstated) parts.push(grey(`${cp.reinstated} retracted, later reinstated`));
   if (cp.eoc) parts.push(grey(`${cp.eoc} expression${cp.eoc > 1 ? 's' : ''} of concern`));
   const LBL = { R: 'Retracted', W: 'Withdrawn', X: 'Removed', P: 'Retracted and republished', E: 'Expression of concern' };
   const SRC = { P: 'PubMed', W: 'Retraction Watch', C: 'Crossref', O: 'OpenAlex' };
-  const ORDER = { flag: 0, later: 1, uncertain: 2, eoc: 3 };
+  const ORDER = { flag: 0, later: 1, uncertain: 2, partial: 3, reinstated: 4, eoc: 5 };
+  // When there is no notice to link, say how the retraction is known
+  const HOW = { 'in place': 'marked on the article itself', 'cited only': 'notice cited in PubMed, no record',
+                'title only': '"WITHDRAWN" in PubMed title', 'flag only': 'flagged only, no notice found' };
+  const noticePart = (h) => {
+    const n = h.notice;
+    if (n && /^\d+$/.test(n)) return `<a href="https://pubmed.ncbi.nlm.nih.gov/${escapeHtml(n)}/" target="_blank">notice</a>`;
+    if (n && n.startsWith('10.')) return `<a href="https://doi.org/${escapeHtml(n)}" target="_blank">notice</a>`;
+    return HOW[h.how] ? escapeHtml(HOW[h.how]) : '';
+  };
   const yrs = (d) => (Math.abs(d) / 365.25).toFixed(1);
   const rows = cp.hits.slice().sort((a, b) => ORDER[a.cls] - ORDER[b.cls]).map(h => {
     const id = h.doi ? `<a href="https://doi.org/${escapeHtml(h.doi)}" target="_blank">${escapeHtml(h.doi)}</a>`
@@ -317,7 +335,11 @@ function _citedProblemsHtml(result, isNotice) {
     const gap = h.gapDays === null || (h.basis === 'U' && h.cls !== 'flag') ? ''
               : h.gapDays >= 0 ? `, ${yrs(h.gapDays)} yr before this paper` : `, ${yrs(h.gapDays)} yr after this paper`;
     const src = h.src.split('').map(c => SRC[c]).filter(Boolean).join(', ');
-    return `<li>${h.cls === 'flag' ? '\u26A0 ' : ''}${LBL[h.code] || escapeHtml(h.code)}: ${id} &mdash; ${date}${gap} (${src}${h.rw ? `; RW #${escapeHtml(h.rw)}` : ''})</li>`;
+    const type = h.cls === 'reinstated' ? `Retracted, later reinstated (${escapeHtml(h.reinstated)})`
+               : h.cls === 'partial' ? 'Partially retracted' : (LBL[h.code] || escapeHtml(h.code));
+    const why = h.reason ? ` (${escapeHtml(h.reason)})` : '';
+    const np = noticePart(h);
+    return `<li>${h.cls === 'flag' ? '\u26A0 ' : ''}${type}${why}: ${id} &mdash; ${date}${gap} (${src}${h.rw ? `; RW #${escapeHtml(h.rw)}` : ''})${np ? ` &middot; ${np}` : ''}</li>`;
   }).join('');
   const citing = cp.citing ? `This paper's earliest date: ${cp.citing.label}.` : "This paper has no known date, so no reference can be timed.";
   const details = `<details style="font-size: 14px; font-weight: normal; margin-top: 4px; overflow-wrap: anywhere;"><summary style="color:#005a8c;">details</summary>`
@@ -334,6 +356,8 @@ function _citedProblemsHtml(result, isNotice) {
 //   later     : reported date within 1 year before, or after, the citing date
 //   uncertain : upper-bound date not that early, no date, or no citing date
 //   eoc       : expression of concern (counted separately)
+//   reinstated: Retraction Watch lists the paper as reinstated - never flagged
+//   partial   : partial retraction (the rest of the paper stands) - never flagged
 // checked/total: references with an ID we could look up / longest reference list known.
 function _citedProblems(result, subset) {
   if (!subset) return { status: 'unavailable' };
@@ -359,6 +383,8 @@ function _citedProblems(result, subset) {
     let cls;
     const last = _retLastDay(rec.date);
     if (rec.code === 'E') cls = 'eoc';
+    else if (rec.reinstated) cls = 'reinstated';
+    else if (rec.partial === 'yes') cls = 'partial';
     else if (!citing || last === null) cls = 'uncertain';
     else if (citing.n - last >= 365) cls = 'flag';
     else cls = rec.basis === 'R' ? 'later' : 'uncertain';
@@ -366,7 +392,8 @@ function _citedProblems(result, subset) {
   }
   const count = (k) => out.filter(h => h.cls === k).length;
   return { status: 'ok', asOf: subset.asOf, checked, total, citing, hits: out,
-           flag: count('flag'), later: count('later'), uncertain: count('uncertain'), eoc: count('eoc') };
+           flag: count('flag'), later: count('later'), uncertain: count('uncertain'), eoc: count('eoc'),
+           partial: count('partial'), reinstated: count('reinstated') };
 }
 
 // Result for one PMID: { status: 'ok'|'notPubmed'|'notListed'|'unavailable', rec, months, baseline }
