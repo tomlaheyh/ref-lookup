@@ -207,6 +207,166 @@ function _icite12ParseLine(line) {
   return out;
 }
 
+// --- Cited problems: references that are retracted, withdrawn, removed or under an expression of concern ---
+// Data: retractions/retraction_subset.csv on this site, built monthly from the retraction
+// master (PubMed, Retraction Watch, Crossref, OpenAlex). Line 1: "# retraction list as of
+// YYYY-MM-DD, N rows"; then doi,pmid,openalex_id,code,date,basis,sources,rw_id.
+//   code : R retraction, W withdrawal, X removal, P retracted and republished, E expression of concern
+//   basis: R reported date, U upper bound ("not later than"), blank = no date
+// Read once per page load (first lookup); the browser's HTTP cache handles repeat visits.
+// Matched against the reference lists the lookup already has: Crossref (DOI),
+// OpenAlex referenced_works (OpenAlex ID) and iCite references (PMID). No extra API calls.
+let _retSubset = null;           // { asOf, rows, byDoi, byPmid, byOa }
+let _retSubsetLoading = null;    // Promise while loading
+function _loadRetSubset() {
+  if (_retSubset) return Promise.resolve(_retSubset);
+  if (_retSubsetLoading) return _retSubsetLoading;
+  _retSubsetLoading = (async () => {
+    try {
+      const resp = await fetch('./retractions/retraction_subset.csv');
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const lines = (await resp.text()).split(/\r?\n/);
+      let i = 0, asOf = '';
+      if (lines[0] && lines[0].startsWith('#')) { asOf = (lines[0].match(/as of (\d{4}-\d{2}-\d{2})/) || [])[1] || ''; i = 1; }
+      const header = _icite12ParseLine(lines[i++] || '');
+      const col = (n) => header.indexOf(n);
+      const c = { doi: col('doi'), pmid: col('pmid'), oa: col('openalex_id'), code: col('code'),
+                  date: col('date'), basis: col('basis'), src: col('sources'), rw: col('rw_id') };
+      if (Object.values(c).some(v => v < 0)) throw new Error('unexpected columns');
+      const byDoi = new Map(), byPmid = new Map(), byOa = new Map();
+      let rows = 0;
+      for (; i < lines.length; i++) {
+        const line = lines[i];
+        if (!line) continue;
+        const f = line.indexOf('"') >= 0 ? _icite12ParseLine(line) : line.split(',');
+        const rec = { doi: f[c.doi] || '', pmid: f[c.pmid] || '', oa: f[c.oa] || '', code: f[c.code] || '',
+                      date: f[c.date] || '', basis: f[c.basis] || '', src: f[c.src] || '', rw: f[c.rw] || '' };
+        rows++;
+        if (rec.doi) byDoi.set(rec.doi, rec);
+        if (rec.pmid) byPmid.set(rec.pmid, rec);
+        if (rec.oa) byOa.set(rec.oa, rec);
+      }
+      _retSubset = { asOf, rows, byDoi, byPmid, byOa };
+      console.log(`[CitedProblems] Loaded ${rows} rows (as of ${asOf || 'unknown'})`);
+      return _retSubset;
+    } catch (e) {
+      console.warn('[CitedProblems] Load failed:', e.message);
+      _retSubsetLoading = null;   // allow a retry on the next lookup
+      return null;
+    }
+  })();
+  return _retSubsetLoading;
+}
+
+// Last day a partial date can mean ("2019" -> 31 Dec 2019, "2019-03" -> 31 Mar 2019), as a
+// day number. The 1-year rule uses the latest possible day so a partial date never makes a
+// retraction look earlier than it was.
+function _retLastDay(s) {
+  const m = /^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?$/.exec(s || '');
+  if (!m) return null;
+  const y = +m[1], mo = m[2] ? +m[2] : 12;
+  const d = m[3] ? +m[3] : new Date(Date.UTC(y, mo, 0)).getUTCDate();
+  return Math.round(Date.UTC(y, mo - 1, d) / 86400000);
+}
+
+// Earliest known date of the citing paper (received, accepted or published), as a day
+// number with its label; OpenAlex publication date as the fallback. null when none.
+function _citingEarliest(result) {
+  const dp = _daysToPublish(result);
+  const cands = [['received', dp.received], ['accepted', dp.accepted], ['published', dp.published]]
+    .filter(([, v]) => v && v.n !== null).map(([k, v]) => ({ n: v.n, kind: k, src: v.src }));
+  const oa = _parseFullDate(result._oaPublicationDate);
+  if (oa !== null) cands.push({ n: oa, kind: 'published', src: 'OpenAlex' });
+  if (!cands.length) return null;
+  const e = cands.reduce((a, b) => (b.n < a.n ? b : a));
+  return { n: e.n, label: `${e.kind} ${new Date(e.n * 86400000).toISOString().slice(0, 10)} (${e.src})` };
+}
+
+// The "Cited problems:" line under Retractions/Updates. Always shown. Neutral wording:
+// "cites" only - whether a retracted study feeds the paper's results needs the full text.
+function _citedProblemsHtml(result, isNotice) {
+  const cp = result._citedProblems;
+  const style = 'font-size: 17px; font-weight: bold; color: #333; margin-bottom: 6px;';
+  const line = (inner, extra = '') => `<div style="${style}">Cited problems: ${inner}${extra}</div>`;
+  const grey = (t) => `<span style="color:#777;">${t}</span>`;
+  // "Retracted" here also covers withdrawn, removed and retracted-and-republished; the details name the type
+  if (isNotice) return line(grey('not applicable: this is a retraction notice'));
+  if (!cp || cp.status === 'unavailable') return line(grey('could not load the retraction list, try again later'));
+  if (cp.status === 'norefs') return line(grey('no references found in Crossref, OpenAlex or PubMed'));
+  if (!cp.checked) return line(grey(`${cp.total} references found, but none has a DOI, PMID or OpenAlex ID to check`));
+  const against = 'Retraction Watch, PubMed, Crossref, OpenAlex';   // the four sources of the retraction list
+  const chk = ` (checked ${cp.checked} of ${cp.total} references against ${against})`;
+  if (!cp.hits.length) return line(`none of ${cp.checked} checked references are retracted or under concern (${cp.total} references; checked against ${against})`);
+  const parts = [];
+  if (cp.flag) parts.push(`<span style="color:#cc0000;">\u26A0 ${cp.flag} retracted over 1 yr before this paper</span>`);
+  if (cp.later) parts.push(grey(`${cp.later} retracted after or within 1 yr of this paper`));
+  if (cp.uncertain) parts.push(grey(`${cp.uncertain} retracted, date uncertain`));
+  if (cp.eoc) parts.push(grey(`${cp.eoc} expression${cp.eoc > 1 ? 's' : ''} of concern`));
+  const LBL = { R: 'Retracted', W: 'Withdrawn', X: 'Removed', P: 'Retracted and republished', E: 'Expression of concern' };
+  const SRC = { P: 'PubMed', W: 'Retraction Watch', C: 'Crossref', O: 'OpenAlex' };
+  const ORDER = { flag: 0, later: 1, uncertain: 2, eoc: 3 };
+  const yrs = (d) => (Math.abs(d) / 365.25).toFixed(1);
+  const rows = cp.hits.slice().sort((a, b) => ORDER[a.cls] - ORDER[b.cls]).map(h => {
+    const id = h.doi ? `<a href="https://doi.org/${escapeHtml(h.doi)}" target="_blank">${escapeHtml(h.doi)}</a>`
+             : h.pmid ? `PMID <a href="https://pubmed.ncbi.nlm.nih.gov/${escapeHtml(h.pmid)}/" target="_blank">${escapeHtml(h.pmid)}</a>`
+             : `<a href="https://openalex.org/${escapeHtml(h.oa)}" target="_blank">${escapeHtml(h.oa)}</a>`;
+    const date = !h.date ? 'date unknown' : (h.basis === 'U' ? 'not later than ' : '') + escapeHtml(h.date);
+    // A "not later than" date can show a gap only when it is already over a year before
+    const gap = h.gapDays === null || (h.basis === 'U' && h.cls !== 'flag') ? ''
+              : h.gapDays >= 0 ? `, ${yrs(h.gapDays)} yr before this paper` : `, ${yrs(h.gapDays)} yr after this paper`;
+    const src = h.src.split('').map(c => SRC[c]).filter(Boolean).join(', ');
+    return `<li>${h.cls === 'flag' ? '\u26A0 ' : ''}${LBL[h.code] || escapeHtml(h.code)}: ${id} &mdash; ${date}${gap} (${src}${h.rw ? `; RW #${escapeHtml(h.rw)}` : ''})</li>`;
+  }).join('');
+  const citing = cp.citing ? `This paper's earliest date: ${cp.citing.label}.` : "This paper has no known date, so no reference can be timed.";
+  const details = `<details style="font-size: 14px; font-weight: normal; margin-top: 4px; overflow-wrap: anywhere;"><summary style="color:#005a8c;">details</summary>`
+    + `<ul style="margin: 6px 0 4px 18px; padding: 0;">${rows}</ul>`
+    + `<div style="font-size: 12px; color: #666;">${citing} \u26A0 = retracted, withdrawn or removed more than 1 year before that date. `
+    + `Lists that a reference was cited, not how it was used. Retraction data: Retraction Watch database (curated), PubMed, `
+    + `Crossref publisher notices and OpenAlex, as of ${escapeHtml(cp.asOf || 'unknown')}.</div></details>`;
+  return line(parts.join(' &middot; ') + chk, details);
+}
+
+// Match the paper's reference lists against the retraction subset and classify each hit.
+//   flag      : retracted/withdrawn/removed more than 1 year before the citing paper's
+//               earliest date (reported date or upper bound - an upper bound that early is certain)
+//   later     : reported date within 1 year before, or after, the citing date
+//   uncertain : upper-bound date not that early, no date, or no citing date
+//   eoc       : expression of concern (counted separately)
+// checked/total: references with an ID we could look up / longest reference list known.
+function _citedProblems(result, subset) {
+  if (!subset) return { status: 'unavailable' };
+  const own = String(result.doiOrgDoi || '').toLowerCase();
+  let cr = [];
+  try { cr = JSON.parse(result.raReference || '[]'); } catch (e) { cr = []; }
+  if (!Array.isArray(cr)) cr = [];
+  const crDois = cr.map(r => String(r.DOI || r.doi || '').trim().toLowerCase()).filter(d => d && d !== own);
+  const oaIds = Array.isArray(result._oaReferencedWorks) ? result._oaReferencedWorks : [];
+  const pmids = Array.isArray(result.pubmedReferencePMIDs) ? result.pubmedReferencePMIDs : [];
+  const total = Math.max(cr.length, oaIds.length, pmids.length, Number(result.doiOrgReferenceCount) || 0);
+  const checked = Math.max(crDois.length, oaIds.length, pmids.length);
+  if (!total && !checked) return { status: 'norefs' };
+  // One hit per subset row, whichever list found it
+  const hits = new Map();
+  const add = (rec, via) => { if (rec && !hits.has(rec)) hits.set(rec, via); };
+  crDois.forEach(d => add(subset.byDoi.get(d), 'Crossref'));
+  oaIds.forEach(w => add(subset.byOa.get(w), 'OpenAlex'));
+  pmids.forEach(p => add(subset.byPmid.get(String(p)), 'PubMed'));
+  const citing = _citingEarliest(result);
+  const out = [];
+  for (const [rec, via] of hits) {
+    let cls;
+    const last = _retLastDay(rec.date);
+    if (rec.code === 'E') cls = 'eoc';
+    else if (!citing || last === null) cls = 'uncertain';
+    else if (citing.n - last >= 365) cls = 'flag';
+    else cls = rec.basis === 'R' ? 'later' : 'uncertain';
+    out.push({ ...rec, cls, via, gapDays: (citing && last !== null) ? citing.n - last : null });
+  }
+  const count = (k) => out.filter(h => h.cls === k).length;
+  return { status: 'ok', asOf: subset.asOf, checked, total, citing, hits: out,
+           flag: count('flag'), later: count('later'), uncertain: count('uncertain'), eoc: count('eoc') };
+}
+
 // Result for one PMID: { status: 'ok'|'notPubmed'|'notListed'|'unavailable', rec, months, baseline }
 // A blank count in a row is no data, never zero: such a row is shown as unavailable.
 async function _lookupIcite12(pmid) {
@@ -1386,6 +1546,11 @@ function showDOIModal(result, linksHtml) {
                    : result._oaIsRetracted === true ? 'Retraction Notice'
                    : result._oaIsRetracted === false ? 'Not retracted' : 'N/A';
     html += `<div style="font-size: 17px; font-weight: bold; color: #333; margin-bottom: 6px;">Retractions/Updates: Crossref: ${crossrefLabel} &nbsp;|&nbsp; PubMed: ${pmStatus} &nbsp;|&nbsp; OpenAlex: ${oaStatus}</div>`;
+    // Cited problems: its own line, always shown; not checked when this record is a retraction notice
+    const _ptCp = result.pubmedPublicationTypes || [];
+    const _isNoticeRec = _noticeEntries.some(e => e.type === 'retraction') || _ptCp.includes('Retraction of Publication')
+      || _ptCp.includes('Retraction Notice') || result._openAlexType === 'retraction';
+    html += _citedProblemsHtml(result, _isNoticeRec);
   }
 
   // Quality on its own highlighted line
@@ -2376,6 +2541,7 @@ function showDOIModal(result, linksHtml) {
  * Returns built HTML string - all checks run before modal is shown
  */
 async function checkAllDOILinks(doi, result) {
+  const _retSubsetP = _loadRetSubset();   // Cited problems list: start loading now, used after the checks
   if (!doi) return null;
   
   const fallback = { web: null, data: null };
@@ -2515,6 +2681,14 @@ async function checkAllDOILinks(doi, result) {
     // SJR CSV lookup
     safeCheck(() => lookupSJR(allIssnsPre)),
   ]);
+
+  // Cited problems: needs the OpenAlex reference list from the checks above. The list file
+  // gets up to 15 s in all (about 1.7 MB on a first visit, cached after that).
+  try {
+    const sub = await Promise.race([_retSubsetP, new Promise(r => setTimeout(() => r(null), 15000))]);
+    result._citedProblems = _citedProblems(result, sub);
+  } catch (e) { result._citedProblems = { status: 'unavailable' }; }
+  console.log('[CitedProblems]', result._citedProblems);
   
   // --- Static entries (no fetch needed) ---
   
@@ -2979,6 +3153,10 @@ async function checkOpenAlex(doi, result) {
       // This article itself retracted in OpenAlex - its authors' retraction counts include it
       result._oaIsRetracted = data.is_retracted === true;
       result._openAlexType = data.type || null;   // "retraction" = this record is a retraction notice
+      // For Cited problems: the works this paper cites, and its publication date (citing-date fallback)
+      result._oaReferencedWorks = Array.isArray(data.referenced_works)
+        ? data.referenced_works.map(u => String(u).replace('https://openalex.org/', '')) : null;
+      result._oaPublicationDate = data.publication_date || null;
       result._openAlexFwci = data.fwci ?? null;
       // FWCI is not reported for papers under 1 year old (OpenAlex publication_date)
       const oaPubMs = data.publication_date ? Date.parse(data.publication_date) : NaN;

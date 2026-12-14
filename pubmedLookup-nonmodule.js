@@ -313,6 +313,10 @@ const PubMedLookup = {
       const clin = item.cited_by_clin;
       data.pubmedClinCitedBy = Array.isArray(clin) ? clin.length
         : typeof clin === 'string' ? clin.split(/\s+/).filter(Boolean).length : 0;
+      // references: PMIDs this paper cites (Cited problems in lookup.js)
+      const refs = item.references;
+      data.pubmedReferencePMIDs = (Array.isArray(refs) ? refs : typeof refs === 'string' ? refs.split(/\s+/) : [])
+        .map(String).filter(Boolean);
       data.pubmedCitationCountFallback = false;
       data.pubmedCitationCountUnavailable = false;
 
